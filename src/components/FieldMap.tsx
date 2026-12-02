@@ -9,7 +9,7 @@ import type Geometry from 'ol/geom/Geometry'
 import { circular } from 'ol/geom/Polygon'
 import TileLayer from 'ol/layer/Tile'
 import VectorLayer from 'ol/layer/Vector'
-import OSM from 'ol/source/OSM'
+import XYZ from 'ol/source/XYZ'
 import VectorSource from 'ol/source/Vector'
 import Cluster from 'ol/source/Cluster'
 import { fromLonLat } from 'ol/proj'
@@ -22,6 +22,10 @@ import 'ol/ol.css'
 export type MapItem = { id: string; geometry: FieldGeometry; color?: string }
 const defaultCenter = fromLonLat([-38.5267, -3.7319])
 const colors = { amber: '#f9ad52', navy: '#17283a', ivory: '#fff9ec' }
+const imageryUrl = 'https://tiles.maps.eox.at/wmts/1.0.0/s2cloudless-2025_3857/default/g/{z}/{y}/{x}.jpg'
+const imageryCredits = '<a href="https://maps.eox.at/" target="_blank" rel="noopener noreferrer">EOX::Maps</a> · ' +
+  '<a href="https://cloudless.eox.at/" target="_blank" rel="noopener noreferrer">EOxCloudless por EOX IT Services GmbH</a> ' +
+  '(dados modificados do Copernicus Sentinel, 2025)'
 function featureStyle(color: string, label?: string, size = 6, lineWidth = 2) {
   return new Style({
     fill: new Fill({ color: color + '35' }), stroke: new Stroke({ color, width: lineWidth }),
@@ -35,12 +39,18 @@ type Props = { online: boolean; items?: MapItem[]; vertices?: Reading[]; current
 export function FieldMap({ online, items, vertices, current, samples, onSelect, focusId, label = 'Mapa das coletas' }: Props) {
   const element = useRef<HTMLDivElement>(null)
   const callback = useRef(onSelect)
-  const mapping = useRef<{ map: Map; base: TileLayer<OSM>; shapes: VectorSource; points: VectorSource; fitted: string } | null>(null)
+  const mapping = useRef<{ map: Map; base: TileLayer<XYZ>; shapes: VectorSource; points: VectorSource; fitted: string } | null>(null)
   useEffect(() => { callback.current = onSelect }, [onSelect])
   useEffect(() => {
     const shapes = new VectorSource()
     const points = new VectorSource()
-    const base = new TileLayer({ source: new OSM({ maxZoom: 19 }), visible: false })
+    const base = new TileLayer({
+      source: new XYZ({
+        url: imageryUrl, maxZoom: 14, crossOrigin: 'anonymous',
+        attributions: imageryCredits, attributionsCollapsible: false,
+      }),
+      visible: false,
+    })
     const cluster = new Cluster({ source: points, distance: 25, minDistance: 10 })
     const field = new VectorLayer({ source: shapes, style: f => mapStyle(f as Feature) })
     const grouped = new VectorLayer({ source: cluster, style: f => {

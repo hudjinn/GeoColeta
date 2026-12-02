@@ -25,6 +25,24 @@ async function identification(page: Page) {
 }
 
 const pngFixture = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAFUlEQVR4nGM80JPAQAgwEVQx7BUBAPZfAbz8rkFcAAAAAElFTkSuQmCC', 'base64')
+
+test('mapa usa imagens Sentinel-2 quando conectado e conserva a grade offline', async ({ page, context }) => {
+  const tiles: string[] = []
+  await context.route('https://tiles.maps.eox.at/**', route => {
+    tiles.push(new URL(route.request().url()).pathname)
+    return route.fulfill({ contentType: 'image/png', body: pngFixture, headers: { 'access-control-allow-origin': '*' } })
+  })
+  await practice(page)
+  await page.getByRole('navigation').getByRole('link', { name: 'Mapa', exact: true }).click()
+  const map = page.getByRole('region', { name: 'Mapa das coletas' })
+  const credit = map.getByRole('link', { name: 'EOX::Maps' })
+  await expect(credit).toBeVisible()
+  await expect.poll(() => tiles.some(path => /s2cloudless-2025_3857\/default\/g\/\d+\/\d+\/\d+\.jpg$/.test(path))).toBe(true)
+  await context.setOffline(true)
+  await expect(credit).toBeHidden()
+  await expect(map).toBeVisible()
+})
+
 test('lote com GPS, fotografia e reabertura offline sob o subdiretório configurado', async ({ page, context }) => {
   await allowLocation(context)
   await practice(page)
