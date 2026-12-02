@@ -27,11 +27,25 @@ jobs:
       - run: npm ci
       - run: npm run lint
       - run: npm test
-      - run: npm run build
+      - name: Compilar GeoColeta
+        run: |
+          node --input-type=module <<'NODE'
+          const { VITE_SUPABASE_URL: url, VITE_SUPABASE_PUBLISHABLE_KEY: key } = process.env
+          if (key && !/^sb_publishable_[\w-]+$/.test(key)) {
+            console.error('Use a chave publicável do Supabase, que começa com sb_publishable_.')
+            process.exit(1)
+          }
+          const endpoint = url ? URL.parse(url) : null
+          if (url && (!endpoint || endpoint.protocol !== 'https:' || endpoint.username || endpoint.password || endpoint.search || endpoint.hash)) {
+            console.error('Use a Project URL HTTPS do Supabase.')
+            process.exit(1)
+          }
+          NODE
+          npm run build
         env:
           PAGES_BASE: ${{ steps.pages.outputs.base_path }}/
-          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
-          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || secrets.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
       - uses: actions/upload-pages-artifact@v4
         with:
           path: dist
