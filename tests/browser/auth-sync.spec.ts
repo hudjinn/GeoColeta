@@ -108,3 +108,76 @@ test('retoma envio de uma coleta autenticada, preserva foto e isola duas contas'
   await page.getByRole('link', { name: 'Minhas coletas', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Nenhuma coleta para exibir' })).toBeVisible()
 })
+
+
+test('professor cria, edita, arquiva, reativa e exclui campanhas', async ({ page, context }) => {
+  const ownId = '11111111-11aa-4111-8111-111111111111'
+  const joinedId = '22222222-22aa-4222-8222-222222222222'
+  const campaigns = new Map([
+    [joinedId, { id: joinedId, name: 'Campanha de outro professor', owner_id: another, tolerance: 10, training: true, real_authorized: false, archived_at: null as string | null }],
+  ])
+  await context.route('https://geocoleta-qa.example/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const reply = (body: unknown, status = 200) => route.fulfill({
+      status, contentType: 'application/json', ...(status === 204 ? {} : { body: JSON.stringify(body) }),
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS',
+        'access-control-allow-headers': request.headers()['access-control-request-headers'] ?? '*' },
+    })
+    if (request.method() === 'OPTIONS') return reply(null, 204)
+    if (path === '/auth/v1/token') return reply(session(student, 'professor@example.test'))
+    if (path.endsWith('/tb_perfil_usuario')) return reply([{ role: 'professor' }])
+    if (path.endsWith('/tb_campanha')) return reply([...campaigns.values()])
+    if (path.endsWith('/gc_campaign_create')) {
+      const { p_name, p_tolerance, p_training } = request.postDataJSON()
+      campaigns.set(ownId, { id: ownId, owner_id: student, name: p_name, tolerance: p_tolerance, training: p_training, real_authorized: false, archived_at: null })
+      return reply(ownId)
+    }
+    if (path.endsWith('/gc_campaign_update')) {
+      const { p_id, p_name, p_tolerance, p_training } = request.postDataJSON()
+      Object.assign(campaigns.get(p_id)!, { name: p_name, tolerance: p_tolerance, training: p_training })
+      return reply(null, 204)
+    }
+    if (path.endsWith('/gc_campaign_archive')) {
+      const { p_id, p_archived } = request.postDataJSON()
+      campaigns.get(p_id)!.archived_at = p_archived ? new Date().toISOString() : null
+      return reply(null, 204)
+    }
+    if (path.endsWith('/gc_campaign_delete')) {
+      campaigns.delete(request.postDataJSON().p_id)
+      return reply(null, 204)
+    }
+    return reply([])
+  })
+  await page.goto('./')
+  await page.getByRole('link', { name: 'Entrar', exact: true }).click()
+  await page.getByLabel('E-mail').fill('professor@example.test')
+  await page.getByLabel('Senha').fill('somente-teste')
+  await page.getByRole('button', { name: 'Entrar', exact: true }).click()
+  await page.getByRole('link', { name: 'Área do professor' }).click()
+
+  await expect(page.getByText('Campanha de outro professor')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Nova campanha' }).click()
+  await page.getByLabel('Nome', { exact: true }).fill('Visita ao bairro')
+  await page.getByRole('button', { name: 'Criar campanha' }).click()
+  await expect(page.getByRole('button', { name: /Visita ao bairro/ })).toBeVisible()
+  await expect(page.getByLabel('Código para os alunos')).toHaveValue(ownId)
+  await page.getByRole('button', { name: 'Editar campanha' }).click()
+  await page.getByLabel('Nome', { exact: true }).fill('Visita à praça')
+  await page.getByLabel('Tolerância').selectOption('15')
+  await page.getByRole('button', { name: 'Salvar alterações' }).click()
+  await expect(page.getByRole('button', { name: /Visita à praça.*15 m/ })).toBeVisible()
+
+  await page.getByRole('button', { name: 'Arquivar', exact: true }).click()
+  await page.getByRole('button', { name: 'Confirmar arquivamento' }).click()
+  await expect(page.getByRole('button', { name: /Visita à praça.*Arquivada/ })).toBeVisible()
+  await expect(page.getByLabel('Código para os alunos')).toHaveCount(0)
+  await page.getByRole('button', { name: 'Reativar' }).click()
+  await expect(page.getByLabel('Código para os alunos')).toHaveValue(ownId)
+  await page.getByRole('button', { name: 'Excluir campanha' }).click()
+  await page.getByRole('button', { name: 'Cancelar' }).click()
+  await expect(page.getByRole('button', { name: /Visita à praça/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Excluir campanha' }).click()
+  await page.getByRole('button', { name: 'Confirmar exclusão' }).click()
+  await expect(page.getByText('Você ainda não tem campanhas.')).toBeVisible()
+})

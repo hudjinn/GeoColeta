@@ -49,7 +49,9 @@ beforeAll(async () => {
     grant select on storage.objects to anon;
   `)
   const dir = new URL('../../supabase/migrations/', import.meta.url)
-  for (const file of readdirSync(dir).sort()) await pg.exec(readFileSync(new URL(file, dir), 'utf8'))
+  const files = readdirSync(dir).sort()
+  const campaignUpgrade = files.indexOf('202612010004_campanhas.sql')
+  for (const file of files.slice(0, campaignUpgrade)) await pg.exec(readFileSync(new URL(file, dir), 'utf8'))
   await pg.query('insert into auth.users values ($1),($2),($3),($4)', [student, other, teacher, outsider])
   await pg.query("update public.tb_perfil_usuario set role='professor' where id in ($1,$2)", [teacher, outsider])
   const campaigns = await as(teacher, "select public.gc_campaign_create('Treinamento',10,true) as id, public.gc_campaign_create('Real',10,false) as real")
@@ -57,10 +59,56 @@ beforeAll(async () => {
   realCampaign = (campaigns[0] as { real: string }).real
   await as(student, 'select public.gc_campaign_join($1)', [campaign])
   await as(other, 'select public.gc_campaign_join($1)', [campaign])
+  for (const file of files.slice(campaignUpgrade)) await pg.exec(readFileSync(new URL(file, dir), 'utf8'))
 })
 afterAll(async () => { await pg.close() })
 
 describe('migrations com PostgreSQL/PostGIS', () => {
+  it('permite criar, editar e excluir campanhas próprias e restringe as demais contas', async () => {
+    const [{ id }] = await as(teacher, "select public.gc_campaign_create('Mutirão',10,true) as id") as { id: string }[]
+    const edit = 'select public.gc_campaign_update($1,$2,$3,$4)'
+    const remove = 'select public.gc_campaign_delete($1)'
+    for (const account of [student, outsider]) {
+      await expect(as(account, edit, [id, 'Alteração indevida', 5, true])).rejects.toMatchObject({ code: '42501' })
+      await expect(as(account, remove, [id])).rejects.toMatchObject({ code: '42501' })
+      await expect(as(account, 'select public.gc_campaign_archive($1,true)', [id])).rejects.toMatchObject({ code: '42501' })
+    }
+    await as(teacher, edit, [id, '  Saída a campo  ', 15, false])
+    expect(await as(teacher, 'select name,tolerance,training,real_authorized from public.tb_campanha where id=$1', [id]))
+      .toEqual([{ name: 'Saída a campo', tolerance: 15, training: false, real_authorized: false }])
+    await as(teacher, remove, [id])
+    expect(await as(teacher, 'select id from public.tb_campanha where id=$1', [id])).toEqual([])
+    expect(await as(student, 'select id,archived_at from public.tb_campanha where id=$1', [campaign]))
+      .toEqual([{ id: campaign, archived_at: null }])
+    const stored = await pg.query('select tolerance from geocoleta_private.campaign_tolerances where campaign_id=$1', [campaign])
+    expect(stored.rows).toEqual([{ tolerance: 10 }])
+  })
+
+  it('arquiva campanhas em uso e preserva rascunhos e tolerâncias anteriores', async () => {
+    const [{ id }] = await as(teacher, "select public.gc_campaign_create('Aula de campo',10,true) as id") as { id: string }[]
+    await as(student, 'select public.gc_campaign_join($1)', [id])
+    await expect(as(teacher, 'select public.gc_campaign_delete($1)', [id])).rejects.toMatchObject({ code: '23503' })
+    await expect(as(teacher, "select public.gc_campaign_update($1,'Aula de campo',15,false)", [id])).rejects.toMatchObject({ code: '23514' })
+    await as(teacher, "select public.gc_campaign_update($1,'Aula prática',15,true)", [id])
+    await as(teacher, 'select public.gc_campaign_archive($1,true)', [id])
+    await expect(as(other, 'select public.gc_campaign_join($1)', [id])).rejects.toMatchObject({ code: '42501' })
+    const draft = { ...lot(), campaignId: id, createdAt: '2020-01-01T00:00:00Z' }
+    await expect(stage(student, { ...draft, createdAt: '2090-01-01T00:00:00Z' })).rejects.toMatchObject({ code: '22023' })
+    await expect(stage(student, { ...draft, tolerance: 20 })).rejects.toMatchObject({ code: '22023' })
+    await stage(student, draft)
+    await finish(student, draft)
+    expect(await as(teacher, 'select tolerance from public.tb_metadado_coleta where id=$1', [draft.id])).toEqual([{ tolerance: 10 }])
+    await as(teacher, 'select public.gc_campaign_archive($1,false)', [id])
+    await as(other, 'select public.gc_campaign_join($1)', [id])
+    expect(await as(student, 'select tolerance,archived_at from public.tb_campanha where id=$1', [id]))
+      .toEqual([{ tolerance: 15, archived_at: null }])
+
+    const [unused] = await as(teacher, "select public.gc_campaign_create('Sem alunos',10,true) as id") as { id: string }[]
+    const teacherDraft = { ...lot(), campaignId: unused.id, owner: teacher }
+    await stage(teacher, teacherDraft)
+    await expect(as(teacher, 'select public.gc_campaign_delete($1)', [unused.id])).rejects.toMatchObject({ code: '23503' })
+  })
+
   it('restringe alteração de perfis, criação de campanha e entrada em campanhas reais', async () => {
     await expect(as(student, "update public.tb_perfil_usuario set role='professor' where id=$1", [student])).rejects.toMatchObject({ code: '42501' })
     await expect(as(student, "select public.gc_campaign_create('Sem privilégio',10,true)")).rejects.toMatchObject({ code: '42501' })

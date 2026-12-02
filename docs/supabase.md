@@ -17,6 +17,7 @@ Como alternativa em um projeto novo, execute uma vez o conteúdo de cada arquivo
 | [202612010001_modelo.sql](../supabase/migrations/202612010001_modelo.sql) | Extensão, relações, constraints, índices GiST, RLS, perfis e campanhas. |
 | [202612010002_transacoes.sql](../supabase/migrations/202612010002_transacoes.sql) | RPCs de coleta, projeções PostGIS, verificação dos objetos e Storage privado. |
 | [202612010003_categorias.sql](../supabase/migrations/202612010003_categorias.sql) | Cinco categorias iniciais e respectivos campos. |
+| [202612010004_campanhas.sql](../supabase/migrations/202612010004_campanhas.sql) | Edição, arquivamento, reativação e exclusão de campanhas pelo professor responsável. |
 
 ## Auth e Storage
 
@@ -37,6 +38,8 @@ where id = 'UUID_DA_CONTA'::uuid;
 ```
 
 O professor cria a campanha em **Área do professor**. Para treinamento, compartilhe o código que aparece na campanha. Cada aluno aceita o código em **Configurações → Campanhas**. A tolerância da campanha é vinculada à entrega e validada pelo servidor. Um aluno membro consulta apenas suas coletas. A consulta às entregas da turma fica com o professor responsável.
+
+Em um projeto que já executou as três primeiras migrations, execute apenas a quarta para ativar a edição de campanhas. Selecione a campanha na Área do professor para editar, arquivar, reativar ou excluir. Mudanças de tolerância valem para novas coletas. Coletas e rascunhos anteriores conservam a tolerância autorizada quando foram preparados. O arquivamento fecha novos convites e coletas, preserva os envios anteriores e mantém as entregas disponíveis. A finalidade e a exclusão definitiva ficam disponíveis para campanhas sem participantes ou coletas.
 
 Para uma campanha real, a participação e a liberação exigem administração do banco e aprovação institucional documentada. Use essa opção somente após a instituição definir consentimento, controles de acesso, retenção, descarte e procedimentos de proteção adequados à LGPD. Pelo SQL Editor e com os UUIDs conferidos, o administrador pode vincular participantes e liberar a campanha.
 

@@ -20,7 +20,7 @@ export async function loadReference(owner: string) {
   await verifyAccount(owner)
   const requests = await Promise.all([
     client().from('tb_perfil_usuario').select('role').eq('id', owner).maybeSingle(),
-    client().from('tb_campanha').select('id,name,tolerance,training,real_authorized,owner_id').order('name'),
+    client().from('tb_campanha').select().order('name').order('id'),
     client().from('tb_infraestrutura_tipo').select('id,code,label,color,fields').order('code'),
     client().from('tb_praca').select('id,name,municipality,district').order('name'),
   ])
@@ -67,6 +67,11 @@ async function rpc<T>(name: string, args: Record<string, unknown>): Promise<T> {
 }
 export const createCampaign = (name: string, tolerance: number, training: boolean) =>
   rpc<string>('gc_campaign_create', { p_name: name, p_tolerance: tolerance, p_training: training })
+export const updateCampaign = (id: string, name: string, tolerance: number, training: boolean) =>
+  rpc<void>('gc_campaign_update', { p_id: id, p_name: name, p_tolerance: tolerance, p_training: training })
+export const archiveCampaign = (id: string, archived: boolean) =>
+  rpc<void>('gc_campaign_archive', { p_id: id, p_archived: archived })
+export const deleteCampaign = (id: string) => rpc<void>('gc_campaign_delete', { p_id: id })
 export const joinCampaign = (id: string) => rpc<void>('gc_campaign_join', { p_id: id })
 export const photoBlob = async (path: string) => {
   const { data, error } = await client().storage.from(bucket).download(path)

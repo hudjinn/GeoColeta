@@ -1,12 +1,13 @@
-import { useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { Cloud, CloudOff, Download, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { createCampaign, joinCampaign, loadRemote, reloadConflict } from '../data/sync'
+import { joinCampaign, loadRemote, reloadConflict } from '../data/sync'
 import { supabase } from '../data/client'
 import { discardCollection } from '../data/db'
 import { recordName } from '../domain/export'
 import { statuses, type Collection, tolerances } from '../domain/types'
 import { CollectionMap, ExportControls, issues } from './Records'
+import { CampaignManager } from './CampaignManager'
 import type { Workspace } from './Wizard'
 
 const errorText = (err: unknown) => err && typeof err === 'object' && 'message' in err ? String(err.message) : 'Não foi possível concluir a operação.'
@@ -70,7 +71,7 @@ export function Settings({ workspace, theme, onTheme, onTolerance, onLogout, loc
     }}><h2>Campanhas</h2><p className="muted">Insira o código compartilhado pelo professor para participar de uma campanha de treinamento.</p>
       <label>Código da campanha<input value={invite} onChange={e => setInvite(e.target.value)} required /></label>
       <button className="button" disabled={!workspace.online}>Participar</button>
-      {workspace.campaigns.map(c => <small key={c.id}>{c.name} · {c.training ? 'Treinamento' : 'Real'} · {c.tolerance} m</small>)}
+      {workspace.campaigns.map(c => <small key={c.id}>{c.name} · {c.training ? 'Treinamento' : 'Real'} · {c.tolerance} m{c.archived_at ? ' · Arquivada' : ''}</small>)}
       {workspace.role === 'professor' && <Link className="button" to="/professor">Área do professor</Link>}
     </form>}
     {message && <p className="notice neutral" role="status">{message}</p>}
@@ -125,53 +126,46 @@ export function SyncView({ records, workspace, localDemo, onSync }: { records: C
 }
 
 export function Teacher({ workspace }: { workspace: Workspace }) {
-  const [name, setName] = useState('')
-  const [limit, setLimit] = useState(workspace.tolerance)
-  const [training, setTraining] = useState(true)
   const [selected, setSelected] = useState('')
   const [result, setResult] = useState<{ id: string; records: Collection[] }>()
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const request = useRef(0)
   const owned = workspace.campaigns.filter(c => c.owner_id === workspace.owner)
   async function fetchCampaign(id: string) {
+    const version = ++request.current
     setSelected(id); setError(''); setResult(undefined)
-    if (!id) return
+    if (!id) { setBusy(false); return }
     setBusy(true)
-    try { setResult({ id, records: await loadRemote(workspace.owner, id) }) }
-    catch (e) { setError(errorText(e)) }
-    finally { setBusy(false) }
+    try {
+      const records = await loadRemote(workspace.owner, id)
+      if (version === request.current) setResult({ id, records })
+    } catch (e) { if (version === request.current) setError(errorText(e)) }
+    finally { if (version === request.current) setBusy(false) }
   }
   if (workspace.role !== 'professor') return <p className="notice bad" role="alert">Esta área exige perfil de professor.</p>
-  const records = result?.id === selected && workspace.online ? result.records : []
+  const campaign = owned.find(c => c.id === selected)
+  const displaying = !!campaign && result?.id === selected && workspace.online
+  const records = displaying ? result.records : []
   const flags = records.flatMap(record => { const found = issues(record); return found.length ? [{ name: recordName(record), issues: found }] : [] })
   return <div className="stack">
     <div><h1>Área do professor</h1><p className="muted">Gerencie campanhas e acompanhe a qualidade das entregas.</p></div>
-    <form className="panel stack" onSubmit={async e => {
-      e.preventDefault(); setError(''); setBusy(true)
-      try { const id = await createCampaign(name, limit, training); await workspace.refresh(); setName(''); await fetchCampaign(id) }
-      catch (e) { setError(errorText(e)) } finally { setBusy(false) }
-    }}><h2>Criar campanha</h2><div className="field-grid">
-      <label>Nome<input value={name} onChange={e => setName(e.target.value)} maxLength={160} required /></label>
-      <label>Tolerância<select value={limit} onChange={e => setLimit(Number(e.target.value))}>{tolerances.map(t => <option key={t} value={t}>{t} m</option>)}</select></label>
-      <label>Finalidade<select value={training ? 'training' : 'real'} onChange={e => setTraining(e.target.value === 'training')}><option value="training">Treinamento</option><option value="real">Real · requer liberação institucional</option></select></label>
-    </div><button className="button primary" disabled={!workspace.online || busy}>Criar campanha</button></form>
+    <CampaignManager workspace={workspace} campaigns={owned} selected={selected} onSelect={id => void fetchCampaign(id)} />
     <section className="panel stack">
-      <div className="section-heading"><h2>Entregas da turma</h2>{selected && <button type="button" className="button" disabled={!workspace.online || busy} onClick={() => void fetchCampaign(selected)}><RefreshCw size={17} /> Atualizar</button>}</div>
-      <label>Campanha<select value={selected} disabled={!workspace.online || busy} onChange={e => void fetchCampaign(e.target.value)}>
-        <option value="">Selecione uma campanha</option>{owned.map(c => <option key={c.id} value={c.id}>{c.name} · {c.training ? 'Treinamento' : 'Real'}</option>)}
-      </select></label>
-      {selected && owned.find(c => c.id === selected)?.training && <label>Código para os alunos<input value={selected} readOnly onFocus={e => e.target.select()} /></label>}
+      <div className="section-heading"><h2>Entregas da turma</h2>{campaign && <button type="button" className="button" disabled={!workspace.online || busy} onClick={() => void fetchCampaign(selected)}><RefreshCw size={17} /> Atualizar</button>}</div>
+      {campaign ? <h3>{campaign.name}</h3> : <p className="muted">Selecione uma campanha para consultar as entregas.</p>}
+      {campaign?.training && !campaign.archived_at && <label>Código para os alunos<input value={selected} readOnly onFocus={e => e.target.select()} /></label>}
       {!workspace.online && <p className="notice warn">Conecte-se para consultar as entregas autorizadas.</p>}
       {busy && <p role="status">Consultando campanha…</p>}
       {error && <p className="notice bad" role="alert">{error}</p>}
-      {result?.id === selected && workspace.online && <div className="stack">
+      {displaying && <div className="stack">
         <dl className="stats"><div><dt>Registros recebidos</dt><dd>{records.length}</dd></div>
           <div><dt>Envios incompletos</dt><dd>{records.filter(r => r.status !== 'synced').length}</dd></div>
           <div><dt>Registros com alertas</dt><dd>{flags.length}</dd></div></dl>
         {flags.length > 0 && <ul className="plain">{flags.map((f, i) => <li key={i}>{f.name} · {f.issues.join(' · ')}</li>)}</ul>}
       </div>}
     </section>
-    {result?.id === selected && workspace.online && <>
+    {displaying && <>
       <ExportControls records={records.filter(r => r.status === 'synced')} workspace={workspace} />
       <CollectionMap key={selected} records={records} workspace={workspace} teacher />
     </>}

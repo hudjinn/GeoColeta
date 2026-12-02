@@ -128,6 +128,9 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
     try {
       await completeCollection(owner, id, c => {
         const selected = campaigns.find(campaign => campaign.id === c.campaignId)
+        if (selected?.archived_at && c.revision === 0 && Date.parse(c.createdAt) >= Date.parse(selected.archived_at)) {
+          throw new Error('Esta campanha foi arquivada antes do início da coleta. Escolha outra campanha.')
+        }
         if (selected?.training === false && (!allowedReal(selected) || c.fictitious)) throw new Error('A campanha real exige autorização institucional e dados de campo.')
         if (kind === 'diagnostico' && !c.fictitious && !allowedReal(selected)) throw new Error('Campanha real sem autorização institucional.')
         validateCollection(c)
@@ -148,7 +151,8 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
       <div className="section-heading"><h2>{steps[stage].label}</h2><span className="muted">Etapa {stage + 1} de {steps.length}</span></div>
       <progress className="form-progress" aria-label="Progresso do formulário" value={stage + 1} max={steps.length} />
       {step === 0 && campaigns.length > 0 && <label>Campanha<select value={record.campaignId ?? ''} onChange={e => selectCampaign(e.target.value)}>
-        <option value="">Coleta individual</option>{campaigns.map(c => <option key={c.id} value={c.id}>{c.name}{c.training ? '' : ' · Real'}</option>)}
+        <option value="">Coleta individual</option>{campaigns.filter(c => !c.archived_at || c.id === record.campaignId).map(c =>
+          <option key={c.id} value={c.id}>{c.name}{c.archived_at ? ' · Arquivada' : c.training ? '' : ' · Real'}</option>)}
       </select></label>}
       {kind === 'lote' && step === 0 && <FormFields fields={lotFields} main={['collector', 'municipality', 'district', 'use']} values={values} onChange={field} />}
       {kind === 'lote' && step === 1 && <>
