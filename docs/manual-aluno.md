@@ -1,6 +1,6 @@
 # Manual do aluno
 
-1. Abra o GeoColeta com internet e entre com a conta do curso. Em uma atividade de treinamento, o professor poderá fornecer um código. Insira-o em **Configurações → Campanhas**.
+1. Abra o GeoColeta com internet e entre com a conta do curso. Se precisar criar conta, use **Entrar → Criar conta** e informe e-mail, senha e o código de cadastro fornecido pelo professor. Para participar de uma campanha, use o código da campanha em **Configurações → Campanhas**.
 2. Para instalar, abra o menu do Chrome no Android e escolha **Instalar app** ou **Adicionar à tela inicial**. No iPhone, abra o menu **Compartilhar** do Safari e toque em **Adicionar à Tela de Início**. Abra o aplicativo instalado ainda com internet e confirme o acesso.
 3. Na tela **Início**, escolha a atividade. Selecione a campanha ao iniciar. Ela define a tolerância. Nas coletas individuais você pode definir a tolerância padrão em **Configurações**.
 4. Toque em **Capturar posição** e autorize o uso da localização. O aplicativo salva a leitura do aparelho e mostra a latitude, a longitude e a estimativa de incerteza.

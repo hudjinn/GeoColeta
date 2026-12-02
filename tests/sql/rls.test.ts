@@ -35,10 +35,12 @@ beforeAll(async () => {
   await pg.exec(`
     create role anon;
     create role authenticated;
+    create role supabase_auth_admin;
     create schema auth;
     create schema extensions;
     create schema storage;
-    create table auth.users(id uuid primary key);
+    create table auth.users(id uuid primary key,email text,raw_user_meta_data jsonb,raw_app_meta_data jsonb,email_confirmed_at timestamptz);
+    create table auth.identities(id uuid primary key,identity_data jsonb);
     create function auth.uid() returns uuid language sql stable as
       'select nullif(current_setting(''request.jwt.claim.sub'',true),'''')::uuid';
     create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
@@ -52,7 +54,7 @@ beforeAll(async () => {
   const files = readdirSync(dir).sort()
   const campaignUpgrade = files.indexOf('202612010004_campanhas.sql')
   for (const file of files.slice(0, campaignUpgrade)) await pg.exec(readFileSync(new URL(file, dir), 'utf8'))
-  await pg.query('insert into auth.users values ($1),($2),($3),($4)', [student, other, teacher, outsider])
+  await pg.query('insert into auth.users(id) values ($1),($2),($3),($4)', [student, other, teacher, outsider])
   await pg.query("update public.tb_perfil_usuario set role='professor' where id in ($1,$2)", [teacher, outsider])
   const campaigns = await as(teacher, "select public.gc_campaign_create('Treinamento',10,true) as id, public.gc_campaign_create('Real',10,false) as real")
   campaign = (campaigns[0] as { id: string }).id
@@ -64,6 +66,53 @@ beforeAll(async () => {
 afterAll(async () => { await pg.close() })
 
 describe('migrations com PostgreSQL/PostGIS', () => {
+  it('reutiliza o código de 24 horas do professor, recusa códigos vencidos e descarta o código dos metadados da conta', async () => {
+    type Invitation = { code: string; expires_at: string }
+    const [first] = await as(teacher, 'select public.gc_signup_code() as invite') as { invite: Invitation }[]
+    const now = (await pg.query<{ time: Date }>('select clock_timestamp() as time')).rows[0].time
+    const age = Date.parse(first.invite.expires_at) - new Date(now).getTime()
+    expect(age).toBeGreaterThan(86_390_000)
+    expect(age).toBeLessThanOrEqual(86_400_000)
+    expect(await as(teacher, 'select public.gc_signup_code() as invite')).toEqual([first])
+    await expect(as(student, 'select public.gc_signup_code()')).rejects.toMatchObject({ code: '42501' })
+    await expect(as(student, 'select code from geocoleta_private.signup_codes')).rejects.toMatchObject({ code: '42501' })
+    await expect(as(student, "select public.gc_require_signup_code('{}')")).rejects.toMatchObject({ code: '42501' })
+
+    async function check(code?: string, provider = 'email') {
+      return pg.transaction(async tx => {
+        await tx.exec('set local role supabase_auth_admin')
+        const event = { user: { email: 'aluno@example.test', app_metadata: { provider }, user_metadata: { geocoleta_signup_code: code } } }
+        const result = await tx.query('select public.gc_require_signup_code($1) as response', [JSON.stringify(event)])
+        return result.rows[0]
+      })
+    }
+    const rejection = { response: { error: { http_code: 400, message: expect.stringMatching(/inválido ou expirado/) } } }
+    expect(await check()).toEqual(rejection)
+    expect(await check('aabbcc')).toEqual(rejection)
+    const formatted = first.invite.code.toUpperCase().match(/.{6}/g)!.join('-')
+    expect(await check(' ' + formatted + ' ')).toEqual({ response: {} })
+    expect(await check(formatted, 'google')).toEqual(rejection)
+
+    const id = uuid()
+    await pg.query('insert into auth.users(id,email,raw_user_meta_data) values ($1,$2,$3)', [id, 'aluno@example.test', JSON.stringify({ geocoleta_signup_code: formatted, name: 'Aluno' })])
+    expect((await pg.query('select raw_user_meta_data,email_confirmed_at is not null as confirmed from auth.users where id=$1', [id])).rows)
+      .toEqual([{ raw_user_meta_data: { name: 'Aluno' }, confirmed: true }])
+    await pg.query('insert into auth.identities(id,identity_data) values ($1,$2)', [id, JSON.stringify({ geocoleta_signup_code: formatted, email: 'aluno@example.test' })])
+    expect((await pg.query('select identity_data from auth.identities where id=$1', [id])).rows)
+      .toEqual([{ identity_data: { email: 'aluno@example.test' } }])
+    expect(await as(id, 'select role from public.tb_perfil_usuario where id=$1', [id])).toEqual([{ role: 'aluno' }])
+    await pg.query("update geocoleta_private.signup_codes set expires_at=clock_timestamp()-interval '1 second' where teacher_id=$1", [teacher])
+    expect(await check(formatted)).toEqual(rejection)
+    await expect(pg.query('insert into auth.users(id,email,raw_user_meta_data) values ($1,$2,$3)',
+      [uuid(), 'vencido@example.test', JSON.stringify({ geocoleta_signup_code: formatted })])).rejects.toMatchObject({ code: '22023' })
+    const [next] = await as(teacher, 'select public.gc_signup_code() as invite') as { invite: Invitation }[]
+    expect(next.invite.code).not.toBe(first.invite.code)
+    expect(await check(next.invite.code)).toEqual({ response: {} })
+    await pg.query("update public.tb_perfil_usuario set role='aluno' where id=$1", [teacher])
+    try { expect(await check(next.invite.code)).toEqual(rejection) }
+    finally { await pg.query("update public.tb_perfil_usuario set role='professor' where id=$1", [teacher]) }
+  })
+
   it('permite criar, editar e excluir campanhas próprias e restringe as demais contas', async () => {
     const [{ id }] = await as(teacher, "select public.gc_campaign_create('Mutirão',10,true) as id") as { id: string }[]
     const edit = 'select public.gc_campaign_update($1,$2,$3,$4)'

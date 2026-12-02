@@ -18,10 +18,20 @@ Como alternativa em um projeto novo, execute uma vez o conteúdo de cada arquivo
 | [202612010002_transacoes.sql](../supabase/migrations/202612010002_transacoes.sql) | RPCs de coleta, projeções PostGIS, verificação dos objetos e Storage privado. |
 | [202612010003_categorias.sql](../supabase/migrations/202612010003_categorias.sql) | Cinco categorias iniciais e respectivos campos. |
 | [202612010004_campanhas.sql](../supabase/migrations/202612010004_campanhas.sql) | Edição, arquivamento, reativação e exclusão de campanhas pelo professor responsável. |
+| [202612010005_codigo_cadastro.sql](../supabase/migrations/202612010005_codigo_cadastro.sql) | Códigos de cadastro de 24 horas e validação de novas contas no Supabase Auth. |
 
 ## Auth e Storage
 
-No menu de autenticação, habilite e-mail e senha. Em URL Configuration, configure Site URL com o endereço final, incluindo o subdiretório, por exemplo `https://ORGANIZACAO.github.io/geocoleta/`. Adicione também os endereços autorizados para desenvolvimento, como `http://localhost:5173/`, quando necessários. Se habilitar confirmação por e-mail, o aluno deve abrir o link no navegador em que criou a conta ou entrar com sua senha após confirmar. Configure o provedor de e-mail do projeto para atender a turma. [URLs de redirecionamento](https://supabase.com/docs/guides/auth/redirect-urls)
+Em **Authentication**, habilite o provedor **Email** e permita novos cadastros. Em **URL Configuration**, use o endereço final do site, incluindo o subdiretório. Adicione também a URL de desenvolvimento quando necessário. [URLs de redirecionamento](https://supabase.com/docs/guides/auth/redirect-urls)
+
+### Cadastro por código do professor
+
+1. Aplique a migration de códigos de cadastro. Para um projeto já atualizado até a quarta migration, execute apenas `202612010005_codigo_cadastro.sql`.
+2. Confirme que existe uma conta de professor ativa. Se for a primeira instalação, crie essa conta em **Authentication → Users** e promova-a como descrito abaixo.
+3. Em **Authentication → Auth Hooks**, adicione o hook **Before User Created**, escolha **Postgres** e selecione `public.gc_require_signup_code`.
+4. Em **Authentication → Sign In / Providers → Email**, mantenha **Confirm email** ativado. O banco libera a nova conta quando o código é válido, antes de o Auth iniciar o envio. Essa configuração preserva a proteção dos cadastros antigos que ainda aguardam confirmação. Teste um endereço novo com um código incorreto e, em seguida, com o código vigente. O segundo teste deve entrar direto no aplicativo. [Hooks do Supabase Auth](https://supabase.com/docs/guides/auth/auth-hooks/before-user-created-hook) · [Fluxo de cadastro do Supabase Auth](https://github.com/supabase/auth/blob/master/internal/api/signup.go)
+
+Em **Área do professor → Cadastro dos alunos**, gere ou consulte o código vigente, copie e compartilhe com a turma. O código pode ser reutilizado por vários alunos até completar 24 horas. Depois do vencimento, o mesmo botão gera outro. Na tela **Criar conta**, o aluno informa e-mail, senha e o código. A liberação por código autoriza o cadastro e dispensa a verificação de titularidade do endereço informado.
 
 A segunda migration cria o bucket privado `geocoleta-fotos`, limitado a JPEG de até 5 MiB por objeto. Confirme que o bucket permanece privado. O aplicativo baixa as imagens pelo acesso autenticado e usa URLs locais temporárias para exibição. As políticas permitem a leitura de fotos concluídas ao proprietário e ao professor responsável pela campanha.
 

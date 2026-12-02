@@ -116,6 +116,12 @@ test('professor cria, edita, arquiva, reativa e exclui campanhas', async ({ page
   const campaigns = new Map([
     [joinedId, { id: joinedId, name: 'Campanha de outro professor', owner_id: another, tolerance: 10, training: true, real_authorized: false, archived_at: null as string | null }],
   ])
+  await context.addInitScript(() => {
+    let copied = ''
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText: async (text: string) => { copied = text }, readText: async () => copied },
+    })
+  })
   await context.route('https://geocoleta-qa.example/**', async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -128,6 +134,7 @@ test('professor cria, edita, arquiva, reativa e exclui campanhas', async ({ page
     if (path === '/auth/v1/token') return reply(session(student, 'professor@example.test'))
     if (path.endsWith('/tb_perfil_usuario')) return reply([{ role: 'professor' }])
     if (path.endsWith('/tb_campanha')) return reply([...campaigns.values()])
+    if (path.endsWith('/gc_signup_code')) return reply({ code: 'a1b2c3d4e5f6a7b8c9d0e1f2', expires_at: new Date(Date.now() + 3600000).toISOString() })
     if (path.endsWith('/gc_campaign_create')) {
       const { p_name, p_tolerance, p_training } = request.postDataJSON()
       campaigns.set(ownId, { id: ownId, owner_id: student, name: p_name, tolerance: p_tolerance, training: p_training, real_authorized: false, archived_at: null })
@@ -156,6 +163,12 @@ test('professor cria, edita, arquiva, reativa e exclui campanhas', async ({ page
   await page.getByRole('button', { name: 'Entrar', exact: true }).click()
   await page.getByRole('link', { name: 'Área do professor' }).click()
 
+  await page.getByRole('button', { name: 'Gerar código de cadastro' }).click()
+  await expect(page.getByLabel('Código de cadastro')).toHaveValue('a1b2c3-d4e5f6-a7b8c9-d0e1f2')
+  await page.getByRole('button', { name: 'Copiar código' }).click()
+  await expect(page.getByText('Código copiado.', { exact: true })).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('a1b2c3-d4e5f6-a7b8c9-d0e1f2')
+
   await expect(page.getByText('Campanha de outro professor')).toHaveCount(0)
   await page.getByRole('button', { name: 'Nova campanha' }).click()
   await page.getByLabel('Nome', { exact: true }).fill('Visita ao bairro')
@@ -180,4 +193,53 @@ test('professor cria, edita, arquiva, reativa e exclui campanhas', async ({ page
   await page.getByRole('button', { name: 'Excluir campanha' }).click()
   await page.getByRole('button', { name: 'Confirmar exclusão' }).click()
   await expect(page.getByText('Você ainda não tem campanhas.')).toBeVisible()
+})
+
+test('cadastro exige o código e entra direto com a sessão retornada pelo Supabase', async ({ page, context }) => {
+  const correct = 'a1b2c3-d4e5f6-a7b8c9-d0e1f2'
+  const submitted: string[] = []
+  let migrationApplied = false
+  await context.route('https://geocoleta-qa.example/**', route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const reply = (body: unknown, status = 200) => route.fulfill({
+      status, contentType: 'application/json', ...(status === 204 ? {} : { body: JSON.stringify(body) }),
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS',
+        'access-control-allow-headers': request.headers()['access-control-request-headers'] ?? '*' },
+    })
+    if (request.method() === 'OPTIONS') return reply(null, 204)
+    if (path.endsWith('/gc_signup_code_enabled')) {
+      return migrationApplied ? reply(true) : reply({ code: 'PGRST202', message: 'Função ainda indisponível.' }, 404)
+    }
+    if (path === '/auth/v1/signup') {
+      const { email, data } = request.postDataJSON()
+      const code = data.geocoleta_signup_code
+      submitted.push(code)
+      return code === correct ? reply(session(student, email)) :
+        reply({ msg: 'Código de cadastro inválido ou expirado.', code: 'hook_rejected' }, 400)
+    }
+    if (path.endsWith('/tb_perfil_usuario')) return reply([{ role: 'aluno' }])
+    return reply([])
+  })
+  await page.goto('./')
+  await page.getByRole('link', { name: 'Entrar', exact: true }).click()
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click()
+  await page.getByLabel('E-mail').fill('aluno@example.test')
+  await page.getByLabel('Senha').fill('somente-teste')
+  const submit = page.getByRole('button', { name: 'Criar conta de aluno' })
+  await expect(submit).toBeEnabled()
+  await expect(page.getByLabel('Código do professor')).toHaveCount(0)
+
+  await page.getByRole('button', { name: 'Já tenho conta' }).click()
+  migrationApplied = true
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click()
+  await expect(page.getByLabel('Código do professor')).toBeVisible()
+  await expect(submit).toBeDisabled()
+  await page.getByLabel('Código do professor').fill('codigo-vencido')
+  await submit.click()
+  await expect(page.getByText('Código de cadastro inválido ou expirado.')).toBeVisible()
+  await page.getByLabel('Código do professor').fill(correct)
+  await submit.click()
+  await expect(page.getByRole('heading', { name: 'Módulos de coleta' })).toBeVisible()
+  expect(submitted).toEqual(['codigo-vencido', correct])
 })

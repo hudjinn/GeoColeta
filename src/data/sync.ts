@@ -73,6 +73,7 @@ export const archiveCampaign = (id: string, archived: boolean) =>
   rpc<void>('gc_campaign_archive', { p_id: id, p_archived: archived })
 export const deleteCampaign = (id: string) => rpc<void>('gc_campaign_delete', { p_id: id })
 export const joinCampaign = (id: string) => rpc<void>('gc_campaign_join', { p_id: id })
+export const getSignupCode = () => rpc<{ code: string; expires_at: string }>('gc_signup_code', {})
 export const photoBlob = async (path: string) => {
   const { data, error } = await client().storage.from(bucket).download(path)
   if (error) throw error

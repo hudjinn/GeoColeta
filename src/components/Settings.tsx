@@ -1,7 +1,7 @@
-import { useRef, useState, type FormEvent } from 'react'
-import { Cloud, CloudOff, Download, RefreshCw } from 'lucide-react'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Cloud, CloudOff, Copy, Download, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { joinCampaign, loadRemote, reloadConflict } from '../data/sync'
+import { getSignupCode, joinCampaign, loadRemote, reloadConflict } from '../data/sync'
 import { supabase } from '../data/client'
 import { discardCollection } from '../data/db'
 import { recordName } from '../domain/export'
@@ -14,19 +14,37 @@ const errorText = (err: unknown) => err && typeof err === 'object' && 'message' 
 export function Access({ beginDemo, online }: { beginDemo: () => void; online: boolean }) {
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [signupCode, setSignupCode] = useState('')
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [signup, setSignup] = useState(false)
+  const [registration, setRegistration] = useState<'checking' | 'code' | 'email'>('checking')
+  useEffect(() => {
+    if (!signup || !supabase || !online) return
+    let active = true
+    void supabase.rpc('gc_signup_code_enabled').then(({ error }) => {
+      if (active) setRegistration(error?.code === 'PGRST202' ? 'email' : 'code')
+    })
+    return () => { active = false }
+  }, [signup, online])
   async function submit(e: FormEvent) {
     e.preventDefault()
-    if (!supabase) return
+    if (!supabase || !online || busy || (signup && (registration === 'checking' || registration === 'code' && !signupCode.trim()))) return
     setBusy(true); setMessage('')
     try {
       const result = signup ? await supabase.auth.signUp({
-        email, password, options: { emailRedirectTo: new URL(import.meta.env.BASE_URL, window.location.origin).href },
+        email, password, options: {
+          data: registration === 'code' ? { geocoleta_signup_code: signupCode.trim() } : undefined,
+          emailRedirectTo: new URL(import.meta.env.BASE_URL, window.location.origin).href,
+        },
       }) : await supabase.auth.signInWithPassword({ email, password })
       if (result.error) throw result.error
-      if (signup && !result.data.session) setMessage('Abra o link de confirmação no seu e-mail e depois entre com a senha.')
+      if (signup) {
+        setSignupCode('')
+        if (!result.data.session) setMessage(registration === 'email'
+          ? 'Abra o link de confirmação enviado ao seu e-mail e depois entre com a senha.'
+          : 'A conta ainda está pendente. Consulte o professor sobre a liberação do cadastro.')
+      }
     } catch (e) { setMessage(errorText(e)) }
     finally { setBusy(false) }
   }
@@ -37,10 +55,15 @@ export function Access({ beginDemo, online }: { beginDemo: () => void; online: b
       {!online && <p className="notice warn">A primeira autenticação exige internet.</p>}
       <label>E-mail<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
       <label>Senha<input type="password" autoComplete={signup ? 'new-password' : 'current-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} /></label>
+      {signup && registration === 'code' && <label>Código do professor<input autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={64}
+        required value={signupCode} onChange={e => setSignupCode(e.target.value)} /></label>}
       {message && <p role="status" className="notice neutral">{message}</p>}
       <div className="actions">
-        <button className="button primary" disabled={!online || !supabase || busy}>{signup ? 'Criar conta de aluno' : 'Entrar'}</button>
-        <button className="button" type="button" onClick={() => { setSignup(!signup); setMessage('') }}>{signup ? 'Já tenho conta' : 'Criar conta'}</button>
+        <button className="button primary" disabled={!online || !supabase || busy || signup &&
+          (registration === 'checking' || registration === 'code' && !signupCode.trim())}>{signup ? 'Criar conta de aluno' : 'Entrar'}</button>
+        <button className="button" type="button" disabled={busy} onClick={() => {
+          setSignup(!signup); setRegistration('checking'); setSignupCode(''); setMessage('')
+        }}>{signup ? 'Já tenho conta' : 'Criar conta'}</button>
       </div>
     </form>
     <div className="panel stack"><h2>Praticar sem conta</h2><p className="muted">Use a localização do aparelho. As coletas ficam neste dispositivo.</p>
@@ -125,6 +148,50 @@ export function SyncView({ records, workspace, localDemo, onSync }: { records: C
   </div>
 }
 
+function SignupCode({ online }: { online: boolean }) {
+  const [invitation, setInvitation] = useState<Awaited<ReturnType<typeof getSignupCode>>>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const field = useRef<HTMLInputElement>(null)
+  const expiration = invitation ? Date.parse(invitation.expires_at) : 0
+  const code = invitation?.code.match(/.{6}/g)?.join('-')
+  useEffect(() => {
+    if (!expiration) return
+    const timer = window.setTimeout(() => {
+      setInvitation(undefined)
+      setNotice('O código expirou. Gere outro para os próximos cadastros.')
+    }, Math.max(expiration - Date.now(), 0))
+    return () => clearTimeout(timer)
+  }, [expiration])
+  async function getCode() {
+    setBusy(true); setError(''); setNotice('')
+    try { setInvitation(await getSignupCode()) }
+    catch (cause) {
+      setError(cause && typeof cause === 'object' && 'code' in cause && cause.code === 'PGRST202'
+        ? 'Aplique a migration de cadastro no Supabase para gerar o código.' : errorText(cause))
+    } finally { setBusy(false) }
+  }
+  async function copy() {
+    if (!code || expiration <= Date.now()) return
+    try { await navigator.clipboard.writeText(code); setNotice('Código copiado.') }
+    catch { field.current?.focus(); field.current?.select(); setNotice('O código foi selecionado para você copiar.') }
+  }
+  return <section className="panel stack" aria-labelledby="signup-code-heading">
+    <h2 id="signup-code-heading">Cadastro dos alunos</h2>
+    <p className="muted">Compartilhe este código com a turma para criar contas. Ele vale por 24 horas.</p>
+    {code ? <>
+      <label>Código de cadastro<input ref={field} value={code} readOnly onFocus={e => e.currentTarget.select()} /></label>
+      <small>Válido até {new Date(expiration).toLocaleString('pt-BR')}</small>
+      <button className="button" type="button" onClick={() => void copy()}><Copy size={17} /> Copiar código</button>
+    </> : <button className="button" type="button" disabled={!online || busy} onClick={() => void getCode()}>
+      {busy ? 'Consultando código…' : 'Gerar código de cadastro'}
+    </button>}
+    {notice && <p role="status" className="notice neutral">{notice}</p>}
+    {error && <p role="alert" className="notice bad">{error}</p>}
+  </section>
+}
+
 export function Teacher({ workspace }: { workspace: Workspace }) {
   const [selected, setSelected] = useState('')
   const [result, setResult] = useState<{ id: string; records: Collection[] }>()
@@ -150,6 +217,7 @@ export function Teacher({ workspace }: { workspace: Workspace }) {
   const flags = records.flatMap(record => { const found = issues(record); return found.length ? [{ name: recordName(record), issues: found }] : [] })
   return <div className="stack">
     <div><h1>Área do professor</h1><p className="muted">Gerencie campanhas e acompanhe a qualidade das entregas.</p></div>
+    <SignupCode online={workspace.online} />
     <CampaignManager workspace={workspace} campaigns={owned} selected={selected} onSelect={id => void fetchCampaign(id)} />
     <section className="panel stack">
       <div className="section-heading"><h2>Entregas da turma</h2>{campaign && <button type="button" className="button" disabled={!workspace.online || busy} onClick={() => void fetchCampaign(selected)}><RefreshCw size={17} /> Atualizar</button>}</div>
