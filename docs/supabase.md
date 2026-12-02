@@ -1,0 +1,68 @@
+# Configurar o Supabase
+
+1. Crie um projeto Supabase. Use um projeto dedicado a esta atividade e anote o **Project URL** e a **Publishable key**.
+2. Em um projeto novo, mantenha PostGIS no esquema `extensions`, conforme a primeira migration. Se PostGIS já estiver em outro esquema, revise a instalação do projeto antes de aplicar as migrations.
+3. Aplique os arquivos de `supabase/migrations/` em ordem, uma vez, com a CLI. Para preparação local da CLI, use `supabase init` caso ainda não exista `supabase/config.toml`.
+
+```bash
+supabase login
+supabase link --project-ref SEU_PROJECT_REF
+supabase db push
+```
+
+Como alternativa em um projeto novo, execute uma vez o conteúdo de cada arquivo, na ordem abaixo, pelo SQL Editor do Supabase. Escolha um único método para manter o histórico de migrations consistente. [CLI e migrations](https://supabase.com/docs/guides/local-development/cli-workflows)
+
+| Migration | Conteúdo |
+| --- | --- |
+| [202612010001_modelo.sql](../supabase/migrations/202612010001_modelo.sql) | Extensão, relações, constraints, índices GiST, RLS, perfis e campanhas. |
+| [202612010002_transacoes.sql](../supabase/migrations/202612010002_transacoes.sql) | RPCs de coleta, projeções PostGIS, verificação dos objetos e Storage privado. |
+| [202612010003_categorias.sql](../supabase/migrations/202612010003_categorias.sql) | Cinco categorias iniciais e respectivos campos. |
+
+## Auth e Storage
+
+No menu de autenticação, habilite e-mail e senha. Em URL Configuration, configure Site URL com o endereço final, incluindo o subdiretório, por exemplo `https://ORGANIZACAO.github.io/geocoleta/`. Adicione também os endereços autorizados para desenvolvimento, como `http://localhost:5173/`, quando necessários. Se habilitar confirmação por e-mail, o aluno deve abrir o link no navegador em que criou a conta ou entrar com sua senha após confirmar. Configure o provedor de e-mail do projeto para atender a turma. [URLs de redirecionamento](https://supabase.com/docs/guides/auth/redirect-urls)
+
+A segunda migration cria o bucket privado `geocoleta-fotos`, limitado a JPEG de até 5 MiB por objeto. Confirme que o bucket permanece privado. O aplicativo baixa as imagens pelo acesso autenticado e usa URLs locais temporárias para exibição. As políticas permitem a leitura de fotos concluídas ao proprietário e ao professor responsável pela campanha.
+
+O site precisa somente da chave publicável (`sb_publishable_…`). Use `.env.local` no desenvolvimento e variáveis do repositório no GitHub Actions. Chaves secretas e `service_role` são credenciais administrativas. [Chaves de API](https://supabase.com/docs/guides/getting-started/api-keys)
+
+## Professor, alunos e campanhas
+
+O cadastro cria um perfil de aluno. Um administrador do projeto pode promover uma conta existente pelo SQL Editor. Substitua o UUID pelo ID exibido em Authentication → Users.
+
+```sql
+update public.tb_perfil_usuario
+set role = 'professor'
+where id = 'UUID_DA_CONTA'::uuid;
+```
+
+O professor cria a campanha em **Área do professor**. Para treinamento, compartilhe o código que aparece na campanha. Cada aluno aceita o código em **Configurações → Campanhas**. A tolerância da campanha é vinculada à entrega e validada pelo servidor. Um aluno membro consulta apenas suas coletas. A consulta às entregas da turma fica com o professor responsável.
+
+Para uma campanha real, a participação e a liberação exigem administração do banco e aprovação institucional documentada. Use essa opção somente após a instituição definir consentimento, controles de acesso, retenção, descarte e procedimentos de proteção adequados à LGPD. Pelo SQL Editor e com os UUIDs conferidos, o administrador pode vincular participantes e liberar a campanha.
+
+```sql
+begin;
+update public.tb_campanha
+set real_authorized = true
+where id = 'UUID_DA_CAMPANHA_REAL'::uuid and not training;
+
+insert into public.tb_campanha_membro (campaign_id, user_id)
+select id, 'UUID_DO_PARTICIPANTE'::uuid
+from public.tb_campanha
+where id = 'UUID_DA_CAMPANHA_REAL'::uuid and not training and real_authorized
+on conflict do nothing;
+commit;
+```
+
+O diagnóstico verifica consentimento antes de exibir os demais campos. A RPC repete a verificação e exige campanha real autorizada para dados reais. Cada usuário vê seus próprios dados offline através da aplicação. IndexedDB e o armazenamento da sessão não bastam para garantir confidencialidade em aparelhos compartilhados, contas de sistema comuns ou navegador comprometido.
+
+## Acrescentar tipos de infraestrutura
+
+Acrescente uma linha em `tb_infraestrutura_tipo` por migration. Use um código estável, nome, cor hexadecimal e uma lista JSON de campos. A interface usa essa configuração e o servidor valida os valores fornecidos.
+
+```sql
+insert into public.tb_infraestrutura_tipo (code,label,color,fields) values
+('bebedouro','Bebedouros','#94a3b8',
+ '[{"key":"material","label":"Material","type":"text"},
+   {"key":"operation","label":"Funcionamento","type":"select","options":["Funcionando","Inoperante","Não verificado"]}]');
+```

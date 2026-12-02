@@ -1,0 +1,139 @@
+import { readFileSync, readdirSync } from 'node:fs'
+import { PGlite } from '@electric-sql/pglite'
+import { postgis } from '@electric-sql/pglite-postgis'
+import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { categories } from '../../src/domain/forms'
+import { fictitiousPosition } from '../../src/domain/spatial'
+import { initialCollection, type Collection } from '../../src/domain/types'
+
+const pg = new PGlite({ extensions: { postgis } })
+const student = '10000000-0000-4000-8000-000000000001'
+const other = '10000000-0000-4000-8000-000000000002'
+const teacher = '10000000-0000-4000-8000-000000000003'
+const outsider = '10000000-0000-4000-8000-000000000004'
+let campaign: string
+let realCampaign: string
+
+async function as(id: string, sql: string, params?: unknown[]) {
+  return pg.transaction(async session => {
+    await session.exec('set local role authenticated')
+    await session.query("select set_config('request.jwt.claim.sub',$1,true)", [id])
+    return (await session.query(sql, params)).rows
+  })
+}
+const uuid = () => crypto.randomUUID()
+const stage = (owner: string, r: Collection, revision = r.revision, mutation = r.mutation) => as(owner,
+  'select public.gc_stage($1,$2,$3,$4,$5,$6) as result', [r.id, mutation, revision, JSON.stringify(r), false, owner])
+const finish = (owner: string, r: Collection) => as(owner, 'select public.gc_finish($1,$2)', [r.id, r.mutation])
+const lot = () => {
+  const draft = initialCollection(student, 'lote', 10)
+  return { ...draft, campaignId: campaign, vertices: [0, 1, 2, 3].map(fictitiousPosition),
+    values: { code: 'Lote de teste', collector: 'Pessoa fictícia', municipality: 'Fortaleza', date: '2026-12-01' } }
+}
+beforeAll(async () => {
+  // Apenas o contrato mínimo fornecido pelo Supabase. PostGIS, funções, políticas e permissões são reais.
+  await pg.exec(`
+    create role anon;
+    create role authenticated;
+    create schema auth;
+    create schema extensions;
+    create schema storage;
+    create table auth.users(id uuid primary key);
+    create function auth.uid() returns uuid language sql stable as
+      'select nullif(current_setting(''request.jwt.claim.sub'',true),'''')::uuid';
+    create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[]);
+    create table storage.objects(bucket_id text references storage.buckets,name text,primary key(bucket_id,name));
+    alter table storage.objects enable row level security;
+    grant usage on schema auth,extensions,storage to anon,authenticated;
+    grant select,insert,update,delete on storage.objects to authenticated;
+    grant select on storage.objects to anon;
+  `)
+  const dir = new URL('../../supabase/migrations/', import.meta.url)
+  for (const file of readdirSync(dir).sort()) await pg.exec(readFileSync(new URL(file, dir), 'utf8'))
+  await pg.query('insert into auth.users values ($1),($2),($3),($4)', [student, other, teacher, outsider])
+  await pg.query("update public.tb_perfil_usuario set role='professor' where id in ($1,$2)", [teacher, outsider])
+  const campaigns = await as(teacher, "select public.gc_campaign_create('Treinamento',10,true) as id, public.gc_campaign_create('Real',10,false) as real")
+  campaign = (campaigns[0] as { id: string }).id
+  realCampaign = (campaigns[0] as { real: string }).real
+  await as(student, 'select public.gc_campaign_join($1)', [campaign])
+  await as(other, 'select public.gc_campaign_join($1)', [campaign])
+})
+afterAll(async () => { await pg.close() })
+
+describe('migrations com PostgreSQL/PostGIS', () => {
+  it('restringe alteração de perfis, criação de campanha e entrada em campanhas reais', async () => {
+    await expect(as(student, "update public.tb_perfil_usuario set role='professor' where id=$1", [student])).rejects.toMatchObject({ code: '42501' })
+    await expect(as(student, "select public.gc_campaign_create('Sem privilégio',10,true)")).rejects.toMatchObject({ code: '42501' })
+    await expect(as(student, 'select public.gc_campaign_join($1)', [realCampaign])).rejects.toMatchObject({ code: '42501' })
+    expect(await as(outsider, 'select id from public.tb_campanha')).toEqual([])
+    expect(await as(student, "select id,code,label,color,fields from public.tb_infraestrutura_tipo order by id")).toEqual(categories)
+  })
+  it('persiste lote e vértices atomica e idempotentemente, com geometria válida, medidas e SRC de entrega', async () => {
+    const r = lot()
+    const first = await stage(student, r)
+    expect(first).toEqual([{ result: { revision: 1, completed: false, obsolete: [] } }])
+    expect(await stage(student, r)).toEqual(first)
+    await finish(student, r)
+    expect(await stage(student, r)).toEqual([{ result: { revision: 1, completed: true, obsolete: [] } }])
+    expect(await as(student, 'select sequence,longitude,latitude from public.tb_lote_vertice where lote_id=$1 order by sequence', [r.id])).toHaveLength(4)
+    expect(await as(teacher, 'select srid,wkt from public.gc_geometry($1)', [r.id])).toEqual([{ srid: 4674, wkt: expect.stringMatching(/^POLYGON/) }])
+    const measures = await as(student, 'select square_meters,perimeter from public.tb_lote where id=$1', [r.id]) as { square_meters: number; perimeter: number }[]
+    expect(measures[0].square_meters).toBeGreaterThan(420)
+    expect(measures[0].perimeter).toBeGreaterThan(80)
+    expect(await as(other, 'select id from public.tb_lote where id=$1', [r.id])).toEqual([])
+    expect(await as(outsider, 'select id from public.tb_coleta where id=$1', [r.id])).toEqual([])
+    await expect(stage(other, r)).rejects.toMatchObject({ code: '42501' })
+    await expect(stage(student, r, 0, uuid())).rejects.toMatchObject({ code: 'GC409' })
+    await expect(as(teacher, 'delete from public.tb_coleta where id=$1', [r.id])).rejects.toMatchObject({ code: '42501' })
+  })
+  it('rejeita autointerseção, eixos inválidos e categoria inconsistente', async () => {
+    const r = lot()
+    await expect(stage(student, { ...r, vertices: [0, 2, 1, 3].map(fictitiousPosition) })).rejects.toMatchObject({ code: '22023' })
+    await expect(stage(student, { ...r, vertices: [{ ...r.vertices[0], latitude: 91 }, ...r.vertices.slice(1)] })).rejects.toMatchObject({ code: '22023' })
+    const infra = { ...initialCollection(student, 'infra', 10), reading: fictitiousPosition(0),
+      square: { id: uuid(), name: 'Praça teste', municipality: 'Fortaleza', district: 'Teste' },
+      values: { code: 'I1', collector: 'Aluno', date: '2026-12-01T08:30', conservation: 'Bom', category: categories[0].id } }
+    await expect(stage(student, { ...infra, extra: { size: 'Inválido' } })).rejects.toMatchObject({ code: '22023' })
+    expect(await as(student, 'select id from public.tb_coleta where id=$1', [r.id])).toEqual([])
+    await stage(student, { ...infra, extra: { size: 'Médio' } })
+    await finish(student, infra)
+    expect(await as(student, 'select code,extra from public.tb_infraestrutura where id=$1', [infra.id])).toEqual([{ code: 'I1', extra: { size: 'Médio' } }])
+  })
+  it('exige autorização e consentimento e guarda as seis respostas temáticas sob o mesmo UUID', async () => {
+    const r = { ...initialCollection(student, 'diagnostico', 10), campaignId: campaign, reading: fictitiousPosition(0),
+      values: { interviewId: '01', date: '2026-12-01', respondent: 'Exemplo', collector: 'Aluno', consent: 'Sim', income: 100, people: 2, land: 'Não', debt: 'Sim' } }
+    await expect(stage(student, { ...r, values: { ...r.values, consent: 'Não' } })).rejects.toMatchObject({ code: '42501' })
+    await expect(stage(student, { ...r, fictitious: false })).rejects.toMatchObject({ code: '42501' })
+    await stage(student, r)
+    await finish(student, r)
+    expect(await as(teacher, 'select id,answers from public.tb_diagnostico_psei where id=$1', [r.id])).toEqual([{ id: r.id, answers: { income: 100, people: 2 } }])
+    expect(await as(teacher, 'select id,answers from public.tb_diagnostico_obgpt where id=$1', [r.id])).toEqual([{ id: r.id, answers: {} }])
+    expect(await as(other, 'select id from public.tb_diagnostico_identificacao where id=$1', [r.id])).toEqual([])
+    await expect(pg.transaction(async tx => {
+      await tx.exec('set local role anon')
+      await tx.exec('select * from public.tb_diagnostico_identificacao')
+    })).rejects.toMatchObject({ code: '42501' })
+  })
+  it('exige os objetos privados, impede acesso de terceiros e recupera exclusão após falha parcial', async () => {
+    const r = lot()
+    const photoId = uuid()
+    const path = [student, r.id, photoId + '.jpg'].join('/')
+    r.photos = [{ id: photoId, path, caption: 'Foto teste', time: r.createdAt }]
+    await stage(student, r)
+    await expect(finish(student, r)).rejects.toMatchObject({ code: '22023' })
+    await expect(as(other, "insert into storage.objects values ('geocoleta-fotos',$1)", [path])).rejects.toMatchObject({ code: '42501' })
+    await as(student, "insert into storage.objects values ('geocoleta-fotos',$1)", [path])
+    expect(await as(teacher, 'select name from storage.objects where name=$1', [path])).toEqual([])
+    expect(await as(other, 'select name from storage.objects where name=$1', [path])).toEqual([])
+    await finish(student, r)
+    expect(await as(teacher, 'select name from storage.objects where name=$1', [path])).toEqual([{ name: path }])
+    expect(await as(student, 'delete from storage.objects where name=$1 returning name', [path])).toEqual([])
+    const deletion = uuid()
+    expect(await as(student, "select public.gc_stage($1,$2,1,'{}',true,$3) as result", [r.id, deletion, student])).toEqual([{ result: { revision: 2, completed: false, obsolete: [path] } }])
+    await expect(as(student, 'select public.gc_finish($1,$2)', [r.id, deletion])).rejects.toMatchObject({ code: '22023' })
+    await as(student, 'delete from storage.objects where name=$1', [path])
+    await as(student, 'select public.gc_finish($1,$2)', [r.id, deletion])
+    expect(await as(student, 'select payload,deleted,completed from public.tb_coleta where id=$1', [r.id])).toEqual([{ payload: {}, deleted: true, completed: true }])
+    expect(await as(teacher, 'select id from public.tb_coleta where id=$1', [r.id])).toEqual([])
+  })
+})

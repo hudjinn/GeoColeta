@@ -1,0 +1,72 @@
+import Dexie, { type Table } from 'dexie'
+import { demoOwner, type Campaign, type Category, type Collection, type Square } from '../domain/types'
+
+export type Reference = { owner: string; role: 'aluno' | 'professor'; campaigns: Campaign[]; categories: Category[]; squares: Square[] }
+class GeoDatabase extends Dexie {
+  collections!: Table<Collection, [string, string]>
+  editBackups!: Table<Collection, [string, string]>
+  references!: Table<Reference, string>
+  constructor() {
+    super('geocoleta')
+    this.version(1).stores({
+      collections: '[owner+id],owner,[owner+status]',
+      references: 'owner',
+    })
+    this.version(2).stores({ editBackups: '[owner+id]' })
+  }
+}
+export const db = new GeoDatabase()
+export const ownerCollections = (owner: string) => db.collections.where('owner').equals(owner).toArray()
+export async function patchCollection(owner: string, id: string, change: Partial<Collection> | ((current: Collection) => Partial<Collection>)) {
+  await db.transaction('rw', db.collections, async () => {
+    const current = await db.collections.get([owner, id])
+    if (!current || current.status !== 'draft' || current.deleted) return
+    const patch = typeof change === 'function' ? change(current) : change
+    await db.collections.put({ ...current, ...patch, id, owner, updatedAt: new Date().toISOString() })
+  })
+}
+export async function editCollection(record: Collection) {
+  await db.transaction('rw', db.collections, db.editBackups, async () => {
+    const key: [string, string] = [record.owner, record.id]
+    const current = await db.collections.get(key)
+    if (current?.status !== 'synced' || current.revision !== record.revision) throw new Error('Atualize a lista para editar esta coleta.')
+    await db.editBackups.put(current)
+    await db.collections.put({ ...current, status: 'draft', step: 0 })
+  })
+}
+export async function completeCollection(owner: string, id: string, valid: (current: Collection) => void) {
+  await db.transaction('rw', db.collections, db.editBackups, async () => {
+    const key: [string, string] = [owner, id]
+    const current = await db.collections.get(key)
+    if (!current || current.status !== 'draft' || current.deleted) throw new Error('O rascunho já foi alterado.')
+    valid(current)
+    await db.collections.put({ ...current, status: 'pending', mutation: crypto.randomUUID(), updatedAt: new Date().toISOString() })
+    await db.editBackups.delete(key)
+  })
+}
+export async function discardDraft(record: Collection) {
+  await db.transaction('rw', db.collections, db.editBackups, async () => {
+    const key: [string, string] = [record.owner, record.id]
+    const current = await db.collections.get(key)
+    if (!current || current.status !== 'draft') throw new Error('O rascunho já foi alterado.')
+    const backup = await db.editBackups.get(key)
+    if (backup) await db.collections.put(backup)
+    else if (!current.revision) await db.collections.delete(key)
+    else throw new Error('A última versão salva está indisponível neste dispositivo.')
+    await db.editBackups.delete(key)
+  })
+}
+export async function discardCollection(record: Collection) {
+  await db.transaction('rw', db.collections, db.editBackups, async () => {
+    const key: [string, string] = [record.owner, record.id]
+    const current = await db.collections.get(key)
+    if (!current) return
+    if (current.status === 'syncing') throw new Error('Aguarde esta tentativa de sincronização terminar.')
+    if (current.revision === 0 && current.status === 'draft' || current.owner === demoOwner) {
+      await db.collections.delete(key)
+    } else {
+      await db.collections.put({ ...current, deleted: true, previousMutation: current.mutation, status: 'pending', mutation: crypto.randomUUID(), error: undefined })
+    }
+    await db.editBackups.delete(key)
+  })
+}

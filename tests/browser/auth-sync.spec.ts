@@ -1,0 +1,103 @@
+import { expect, test } from '@playwright/test'
+
+const student = '2d0ae43d-14fd-46ef-a451-fc1473a1401d'
+const another = '5752be7a-923c-4ce9-a8cf-a1bd989af01b'
+const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAFUlEQVR4nGM80JPAQAgwEVQx7BUBAPZfAbz8rkFcAAAAAElFTkSuQmCC', 'base64')
+
+function session(id: string, email: string) {
+  const expires = Math.floor(Date.now() / 1000) + 3600
+  const base64 = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
+  const user = { id, email, role: 'authenticated', aud: 'authenticated', user_metadata: {}, app_metadata: {}, created_at: new Date().toISOString() }
+  return { user, access_token: base64({ alg: 'HS256', typ: 'JWT' }) + '.' + base64({ sub: id, exp: expires }) + '.cWE',
+    expires_in: 3600, expires_at: expires, refresh_token: 'geocoleta-refresh-local', token_type: 'bearer' }
+}
+
+test('retoma envio de uma coleta autenticada, preserva foto e isola duas contas', async ({ page, context }) => {
+  let staged = 0
+  let uploads = 0
+  let finished = false
+  const versions = new Map<string, { owner: string; mutation: string; payload: object }>()
+  await context.route('https://geocoleta-qa.example/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const reply = (body: unknown, status = 200) => route.fulfill({
+      status, contentType: 'application/json', ...(status === 204 ? {} : { body: JSON.stringify(body) }),
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, PUT, DELETE, OPTIONS',
+        'access-control-allow-headers': request.headers()['access-control-request-headers'] ?? '*' },
+    })
+    if (request.method() === 'OPTIONS') return reply(null, 204)
+    if (path === '/auth/v1/token') {
+      const { email } = request.postDataJSON()
+      return reply(session(email.startsWith('aluno') ? student : another, email))
+    }
+    if (path === '/auth/v1/logout') return reply(null, 204)
+    if (path.endsWith('/tb_perfil_usuario')) return reply([{ role: 'aluno' }])
+    if (path.endsWith('/gc_stage')) {
+      const { p_id, p_actor, p_mutation, p_payload } = request.postDataJSON()
+      staged++
+      const existing = versions.get(p_id)
+      if (existing && existing.mutation !== p_mutation) return reply({ code: 'GC409', message: 'Mutação inesperada' }, 409)
+      versions.set(p_id, { owner: p_actor, mutation: p_mutation, payload: p_payload })
+      return reply({ revision: 1, completed: finished, obsolete: [] })
+    }
+    if (path.endsWith('/gc_finish')) {
+      finished = uploads > 1
+      return finished ? reply(null, 204) : reply({ message: 'Fotografia pendente' }, 400)
+    }
+    if (path.startsWith('/storage/v1/object/geocoleta-fotos/')) {
+      uploads++
+      return uploads === 1 ? reply({ message: 'Falha de envio do objeto', statusCode: '503' }, 503) : reply({ Key: path })
+    }
+    if (path.endsWith('/tb_coleta')) {
+      const owner = new URL(request.url()).searchParams.get('owner_id')?.slice(3)
+      return reply(finished ? [...versions].filter(([, v]) => v.owner === owner).map(([id, v]) => ({
+        id, owner_id: v.owner, payload: v.payload, revision: 1, completed: true, deleted: false,
+      })) : [])
+    }
+    return reply([])
+  })
+
+  const signIn = async (email: string) => {
+    await page.getByRole('link', { name: 'Entrar', exact: true }).click()
+    await page.getByLabel('E-mail').fill(email)
+    await page.getByLabel('Senha').fill('somente-teste')
+    await page.getByRole('button', { name: 'Entrar', exact: true }).click()
+    await expect(page.getByRole('heading', { name: 'Módulos de coleta' })).toBeVisible()
+  }
+  await page.goto('./')
+  await signIn('aluno@example.test')
+  await page.getByRole('navigation').getByRole('link', { name: 'Configurações' }).click()
+  await expect(page.getByText('aluno@example.test')).toBeVisible()
+  await page.getByLabel('Disponibilizar coordenadas fictícias').check()
+  await page.getByRole('link', { name: 'Início', exact: true }).click()
+  await page.getByRole('button', { name: /Diagnóstico territorial/ }).click()
+  await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
+  await context.setOffline(true)
+  await page.getByLabel('Consentimento').selectOption('Sim')
+  await page.getByLabel('Nome do entrevistado').fill('Pessoa fictícia')
+  await page.getByLabel('Entrevistador').fill('Aluno fictício')
+  await page.getByRole('button', { name: 'Usar coordenada fictícia' }).click()
+  await page.getByRole('button', { name: 'Capturar posição atual' }).click()
+  await page.getByRole('button', { name: /7 OBG&PT/ }).click()
+  await page.getByLabel('Galeria').setInputFiles({ name: 'contexto.png', mimeType: 'image/png', buffer: png })
+  await expect(page.getByRole('img', { name: 'Fotografia da coleta' })).toBeVisible()
+  await page.getByRole('button', { name: 'Concluir coleta' }).click()
+  await expect(page.getByRole('button', { name: /Aguardando sincronização/ })).toBeVisible()
+  await page.reload()
+  await expect(page.getByRole('button', { name: /Aguardando sincronização/ })).toBeVisible()
+  expect(staged).toBe(0)
+
+  await context.setOffline(false)
+  await expect(page.getByRole('button', { name: /Erro na sincronização/ })).toBeVisible()
+  expect(finished).toBe(false)
+  await page.getByRole('link', { name: 'Sincronização', exact: true }).click()
+  await page.getByRole('button', { name: 'Sincronizar agora' }).click()
+  await expect(page.getByRole('heading', { name: 'Fila vazia' })).toBeVisible()
+  expect([staged, uploads, versions.size, finished]).toEqual([2, 2, 1, true])
+
+  await page.getByRole('navigation').getByRole('link', { name: 'Configurações' }).click()
+  await page.getByRole('button', { name: 'Sair da conta' }).click()
+  await signIn('segunda@example.test')
+  await page.getByRole('link', { name: 'Minhas coletas', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Nenhuma coleta para exibir' })).toBeVisible()
+})
