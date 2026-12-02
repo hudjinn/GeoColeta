@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Crosshair, LocateFixed, RefreshCw } from 'lucide-react'
-import { experimentalMean, fictitiousPosition, formatAngle, meters, readingFromPosition, sirgas, utm, validXY, xy } from '../domain/spatial'
+import { experimentalMean, formatAngle, meters, readingFromPosition, sirgas, utm, validXY, xy } from '../domain/spatial'
 import type { Reading } from '../domain/types'
 import { FieldMap } from './FieldMap'
 
@@ -40,9 +40,9 @@ export function CoordinateDetails({ reading }: { reading: Reading }) {
   </div>
 }
 
-type Props = { tolerance: number; online: boolean; demo: boolean; startIndex?: number; history: Reading[]; label: string
+type Props = { tolerance: number; online: boolean; history: Reading[]; saved?: Reading; label: string; instruction: string
   onRecord: (reading: Reading) => void; onDiscard: (reading: Reading) => void; manual?: boolean }
-export function Capture({ tolerance, online, demo, startIndex = 0, history, label, onRecord, onDiscard, manual }: Props) {
+export function Capture({ tolerance, online, history, saved, label, instruction, onRecord, onDiscard, manual }: Props) {
   const [reading, setReading] = useState<Reading>()
   const [samples, setSamples] = useState<Reading[]>([])
   const [experimental, setExperimental] = useState(false)
@@ -74,14 +74,19 @@ export function Capture({ tolerance, online, demo, startIndex = 0, history, labe
     const timer = setInterval(() => setElapsed(Math.floor((Date.now() - started) / 1000)), 1000)
     return () => clearInterval(timer)
   }, [started])
-  function locate(continuous: boolean) {
+  function locate(continuous: boolean, savePosition = false) {
     stop()
     const attempt = attempts.current
     setReading(undefined); setError(''); setElapsed(0); setStarted(Date.now()); setWaiting(true)
     if (!navigator.geolocation) { setError('Geolocalização indisponível neste navegador.'); setWaiting(false); setStarted(0); return }
     const success = (p: GeolocationPosition) => {
       if (!active.current || attempt !== attempts.current) return
-      try { setReading(readingFromPosition(p)); setError('') }
+      try {
+        const position = readingFromPosition(p)
+        if (savePosition) saveReading(position)
+        else setReading(position)
+        setError('')
+      }
       catch (e) { setError((e as Error).message); setReading(undefined) }
       setWaiting(false)
       if (!continuous) setStarted(0)
@@ -98,14 +103,9 @@ export function Capture({ tolerance, online, demo, startIndex = 0, history, labe
   const mean = samples.length === 5 ? experimentalMean(samples) : undefined
   const current = experimental ? mean : reading
   const sampleAvailable = reading && !samples.some(p => p.time === reading.time)
-  const useReading = () => {
-    if (!current) return
-    onRecord({ ...current, notes: notes || current.notes })
+  const saveReading = (position: Reading) => {
+    onRecord({ ...position, notes: notes || position.notes })
     setNotes(''); setReading(undefined); setSamples([]); setStarted(0); setElapsed(0); stop()
-  }
-  const simulated = () => {
-    stop(); setError(''); setWaiting(false); setStarted(0); setElapsed(0)
-    setReading(fictitiousPosition(startIndex + (experimental ? samples.length : 0)))
   }
   const manually = () => {
     const lat = Number(latitude.replace(',', '.')), lon = Number(longitude.replace(',', '.'))
@@ -119,42 +119,52 @@ export function Capture({ tolerance, online, demo, startIndex = 0, history, labe
     setReading({ latitude: lat, longitude: lon, accuracy: null, altitudeAccuracy: null, altitude: null,
       time: new Date().toISOString(), source: 'EPSG:4326', method: 'manual', notes: '' })
   }
-  const color = error ? 'bad' : reading?.accuracy != null ? reading.accuracy <= tolerance ? 'good' : 'warn' : 'neutral'
+  const visible = mean ?? reading ?? saved
+  const accuracy = visible?.accuracy
+  const color = error ? 'bad' : waiting || accuracy == null ? 'neutral' : accuracy <= tolerance ? 'good' : 'warn'
   return <section className="stack capture">
-    <div className="section-heading"><h3>Coordenadas</h3><span className="chip">Tolerância da atividade · {tolerance} m</span></div>
-    <div className={'notice ' + color} role="status">
-      {error || (waiting ? 'Aguardando posição…' : reading?.accuracy != null ? reading.accuracy <= tolerance ? 'Dentro da tolerância configurada.' : 'Acima da tolerância. Você pode repetir a medição.'
-        : reading ? 'Leitura disponível sem estimativa de erro.' : 'Aguardando captura.')} {(elapsed > 0 || !!started || !!reading) && ' · ' + elapsed + ' s'}
-    </div>
-    <div className="actions">
-      <button className="button" type="button" onClick={() => locate(false)}><RefreshCw size={17} /> {reading || error ? 'Repetir medição' : 'Atualizar posição'}</button>
-      <button className="button" type="button" onClick={() => locate(true)}><LocateFixed size={17} /> Acompanhar posição</button>
-      {watch.current !== undefined && <button className="button" type="button" onClick={() => { stop(); setStarted(0); setWaiting(false) }}>Parar acompanhamento</button>}
-      {demo && <button className="button" type="button" onClick={simulated}>Usar coordenada fictícia</button>}
-    </div>
-    {manual && <details><summary>Inserir coordenadas manualmente</summary><div className="field-grid compact">
-      <label>Latitude DD<input value={latitude} inputMode="decimal" onChange={e => setLatitude(e.target.value)} /></label>
-      <label>Longitude DD<input value={longitude} inputMode="decimal" onChange={e => setLongitude(e.target.value)} /></label>
-      <button type="button" className="button" onClick={manually}>Validar coordenadas</button>
-    </div></details>}
-    <label className="check"><input type="checkbox" checked={experimental} onChange={e => { setExperimental(e.target.checked); setSamples([]) }} /> Modo experimental de cinco leituras</label>
-    {experimental && <div className="stack">
-      <p className="muted">{samples.length} de 5 leituras registradas. A média é experimental e não garante maior acurácia.</p>
-      <div className="actions">
-        <button type="button" className="button" disabled={!sampleAvailable || samples.length >= 5 || reading?.method === 'manual'}
-          onClick={() => reading && setSamples(previous => [...previous, reading])}>Registrar leitura {Math.min(samples.length + 1, 5)}</button>
-        {samples.length > 0 && <button type="button" className="button" onClick={() => setSamples([])}>Reiniciar série</button>}
-      </div>
+    <p>{instruction}</p>
+    <button type="button" className="button primary" disabled={waiting}
+      onClick={() => { setExperimental(false); locate(false, true) }}><Crosshair size={18} /> {waiting ? 'Buscando posição…' : label}</button>
+    {(waiting || error || visible) && <div className={'notice ' + color} role="status">
+      {error || (waiting ? 'Aguardando posição…' : <>
+        {reading || mean ? 'Leitura disponível.' : 'Posição salva.'} {accuracy == null ? 'Incerteza indisponível.' : 'Incerteza de ' + metric(accuracy) + '.'}
+        {accuracy != null && (accuracy <= tolerance ? ' Dentro da tolerância configurada.' : ' Acima da tolerância de ' + tolerance + ' m. Você pode repetir a medição.')}
+        {visible?.method === 'demo' && ' Coordenada simulada de uma coleta anterior.'}
+        {visible && <small className="capture-coordinates">Latitude {visible.latitude.toFixed(6)}° · Longitude {visible.longitude.toFixed(6)}°</small>}
+      </>)} {waiting && elapsed > 0 && ' · ' + elapsed + ' s'}
     </div>}
-    <FieldMap online={online} current={mean ?? reading} samples={samples} label="Mapa da posição e dispersão" />
-    {(mean || reading) && <CoordinateDetails reading={(mean ?? reading)!} />}
-    <label>Condições do ambiente<textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Ex.: cobertura de árvores ou prédios altos" /></label>
-    <div className="actions">
-      <button type="button" className="button primary" disabled={!current} onClick={useReading}><Crosshair size={18} /> {label}</button>
-      {reading && <button type="button" className="button" onClick={() => { onDiscard({ ...reading, notes }); setReading(undefined); setStarted(0); setElapsed(0); setWaiting(false); stop() }}>Descartar leitura</button>}
-    </div>
-    {history.length > 0 && <details><summary>Leituras anteriores ({history.length})</summary><ul className="plain">
-      {history.slice().reverse().map((r, i) => <li key={i}>{dateTime(r.time)} · {methods[r.method]} · {r.latitude.toFixed(7)}, {r.longitude.toFixed(7)} · {metric(r.accuracy)} {r.notes && '· ' + r.notes}</li>)}
-    </ul></details>}
+    <details className="form-detail"><summary>Opções e detalhes do GPS</summary><div className="stack">
+        <small>Tolerância da atividade · {tolerance} m</small>
+        <div className="actions">
+          <button className="button" type="button" onClick={() => locate(false)}><RefreshCw size={17} /> Medir antes de salvar</button>
+          <button className="button" type="button" onClick={() => locate(true)}><LocateFixed size={17} /> Acompanhar posição</button>
+          {watch.current !== undefined && <button className="button" type="button" onClick={() => { stop(); setStarted(0); setWaiting(false) }}>Parar acompanhamento</button>}
+        </div>
+        {manual && <details><summary>Inserir coordenadas manualmente</summary><div className="field-grid compact">
+          <label>Latitude DD<input value={latitude} inputMode="decimal" onChange={e => setLatitude(e.target.value)} /></label>
+          <label>Longitude DD<input value={longitude} inputMode="decimal" onChange={e => setLongitude(e.target.value)} /></label>
+          <button type="button" className="button" onClick={manually}>Validar coordenadas</button>
+        </div></details>}
+        <label className="check"><input type="checkbox" checked={experimental} onChange={e => { setExperimental(e.target.checked); setSamples([]) }} /> Modo experimental de cinco leituras</label>
+        {experimental && <div className="stack">
+          <p className="muted">{samples.length} de 5 leituras registradas. A média é experimental e não garante maior acurácia.</p>
+          <div className="actions">
+            <button type="button" className="button" disabled={!sampleAvailable || samples.length >= 5 || reading?.method === 'manual'}
+              onClick={() => reading && setSamples(previous => [...previous, reading])}>Registrar leitura {Math.min(samples.length + 1, 5)}</button>
+            {samples.length > 0 && <button type="button" className="button" onClick={() => setSamples([])}>Reiniciar série</button>}
+          </div>
+        </div>}
+        {visible && <CoordinateDetails reading={visible} />}
+        {(reading || samples.length > 0 || (saved && !manual)) && <FieldMap online={online} current={visible} samples={samples} label="Mapa da posição e dispersão" />}
+        <label>Condições do ambiente<textarea rows={2} value={notes} onChange={e => setNotes(e.target.value)} placeholder="Ex.: cobertura de árvores ou prédios altos" /></label>
+        <div className="actions">
+          {current && <button type="button" className="button" onClick={() => saveReading(current)}>Salvar esta leitura</button>}
+          {reading && <button type="button" className="button" onClick={() => { onDiscard({ ...reading, notes }); setReading(undefined); setStarted(0); setElapsed(0); setWaiting(false); stop() }}>Descartar leitura</button>}
+        </div>
+        {history.length > 0 && <details><summary>Leituras anteriores ({history.length})</summary><ul className="plain">
+          {history.slice().reverse().map((r, i) => <li key={i}>{dateTime(r.time)} · {methods[r.method]} · {r.latitude.toFixed(7)}, {r.longitude.toFixed(7)} · {metric(r.accuracy)} {r.notes && '· ' + r.notes}</li>)}
+        </ul></details>}
+    </div></details>
   </section>
 }

@@ -3,15 +3,15 @@
 1. Abra o GeoColeta com internet e entre com a conta do curso. Em uma atividade de treinamento, o professor poderá fornecer um código. Insira-o em **Configurações → Campanhas**.
 2. Para instalar, abra o menu do Chrome no Android e escolha **Instalar app** ou **Adicionar à tela inicial**. No iPhone, abra o menu **Compartilhar** do Safari e toque em **Adicionar à Tela de Início**. Abra o aplicativo instalado ainda com internet e confirme o acesso.
 3. Na tela **Início**, escolha a atividade. Selecione a campanha ao iniciar. Ela define a tolerância. Nas coletas individuais você pode definir a tolerância padrão em **Configurações**.
-4. Na etapa de coordenadas, use **Atualizar posição** para uma leitura ou **Acompanhar posição** para leituras contínuas. Autorize a localização. Compare a estimativa em metros com a tolerância da atividade e registre as condições do ambiente. Use o botão de captura para associar a leitura ao registro.
-5. Nos lotes, percorra o perímetro em uma sequência consistente. Capture os vértices, confira a ordem e finalize o polígono. No inventário, selecione ou cadastre a praça e registre um ponto por elemento. No diagnóstico didático, use informações fictícias e registre o consentimento simulado antes das perguntas.
+4. Toque em **Capturar posição** e autorize o uso da localização. O aplicativo salva a leitura do aparelho e mostra a latitude, a longitude e a estimativa de incerteza.
+5. Nos lotes, siga o contorno em ordem e toque em **Marcar canto** em cada parada. Depois de marcar pelo menos três cantos, toque em **Fechar o lote** e confira o mapa. No inventário, escolha ou cadastre a praça e capture a posição do elemento. No diagnóstico didático, simule a entrevista, use nomes inventados e capture a posição no local da atividade. O aplicativo gera os identificadores de cada coleta automaticamente.
 6. Use **Câmera traseira** ou **Galeria** para acrescentar fotos. Confira a prévia, escreva uma legenda e aguarde o salvamento. Evite pessoas identificáveis nas imagens de diagnóstico.
 7. Termine com **Concluir coleta**. Acompanhe o estado em **Sincronização**. Com o aplicativo aberto e a internet de volta, o envio pode começar automaticamente. Use **Sincronizar agora** para tentar de novo quando houver erro.
 8. Em **Minhas coletas**, filtre os registros, consulte os detalhes e exporte os dados da atividade. Para diagnóstico, selecione **XLSX** para ter as sete abas. Em lotes, escolha **Polígonos** ou **Vértices** antes de exportar.
 
-## Praticar sem localização do dispositivo
+## Praticar sem conta
 
-Use **Entrar na demonstração** e depois **Usar coordenada fictícia**. Em **Configurações**, você também pode carregar os exemplos prontos. No modo de cinco leituras, atualize a posição e confirme cada leitura até a quinta. O mapa mostra a dispersão e a posição média experimental. O círculo de incerteza representa a estimativa do navegador para uma leitura do dispositivo.
+Escolha **Entrar → Praticar neste dispositivo**. As coletas ficam neste aparelho. Se a atividade pedir medições adicionais, abra **Opções e detalhes do GPS** para consultar UTM, comparar leituras ou experimentar a média de cinco posições.
 
 ## Durante o trabalho offline
 

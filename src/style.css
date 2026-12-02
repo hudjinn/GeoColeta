@@ -141,12 +141,13 @@ textarea { resize: vertical; }
 .full { grid-column: 1 / -1; }
 .check { display: flex; flex-direction: row; align-items: center; gap: 9px; width: fit-content; }
 .check input { width: 20px; min-height: 20px; accent-color: #df913f; }
-.steps { display: grid; grid-template-columns: repeat(var(--step-count), minmax(0, 1fr)); list-style: none; padding: 0; gap: 5px; }
-.steps button { border: 0; border-bottom: 2px solid var(--line); color: var(--muted); background: transparent; text-align: center; padding: 8px 2px; display: grid; gap: 5px; justify-items: center; width: 100%; height: 100%; min-height: 54px; font-weight: 700; }
-.steps button[aria-current] { border-color: #e79a4f; color: #e79a4f; }
-.steps button small { overflow-wrap: anywhere; }
-.steps button[aria-current] small { color: var(--text); }
+.form-progress { width: 100%; height: .5rem; accent-color: #e79a4f; }
+.capture-coordinates { display: block; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.form-detail { border: 1px solid var(--line); background: var(--bg); padding: 10px 12px; border-radius: 9px; }
+.form-detail summary { min-height: 24px; }
+.form-detail[open] > :not(summary) { margin-top: 10px; }
 .wizard-footer { justify-content: space-between; border-top: 1px solid var(--line); margin-top: 5px; padding-top: 15px; }
+.wizard-footer .primary { margin-left: auto; }
 .stats, .attributes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(145px, 100%), 1fr)); gap: 10px; }
 .stats > div, .attributes > div { padding: 9px 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--bg); min-width: 0; }
 dt { color: var(--muted); font-size: .85rem; }
@@ -213,7 +214,6 @@ summary { width: fit-content; cursor: pointer; font-weight: 650; min-height: 30p
   .field-status > .chip { max-width: 90px; }
   .bottom-nav a { min-height: 63px; font-size: .67rem; }
   .bottom-nav a svg { width: 20px; }
-  .steps li small { font-size: .72rem; }
 }
 @media (max-width: 365px) {
   .header-actions .connection svg, .header-actions .demo-chip svg { display: none; }

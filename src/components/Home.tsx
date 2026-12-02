@@ -35,8 +35,8 @@ export function Home({ onStart, active, online, pending, demo }: { onStart: (kin
     </section>
     <Link className="field-status" to={active ? '/sincronizacao' : '/acesso'}>
       <div className="status-icon"><Radio size={20} /></div>
-      <div><strong>{demo ? 'Demonstração local' : online ? 'Pronto para o campo' : 'Modo offline'}</strong>
-        <p>{demo ? 'Coordenadas fictícias disponíveis para praticar.' : active ? 'Rascunhos e fotografias são salvos neste dispositivo.' : 'Entre com sua conta ou explore com dados fictícios.'}</p></div>
+      <div><strong>{demo ? 'Prática local' : online ? 'Pronto para o campo' : 'Modo offline'}</strong>
+        <p>{demo ? 'Suas coletas ficam neste dispositivo.' : active ? 'Rascunhos e fotografias são salvos neste dispositivo.' : 'Entre com sua conta ou pratique neste dispositivo.'}</p></div>
       <span className="chip"><Waypoints size={15} /> {pending} pendente{pending === 1 ? '' : 's'}</span>
     </Link>
   </div>

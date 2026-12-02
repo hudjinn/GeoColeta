@@ -40,7 +40,9 @@ export async function completeCollection(owner: string, id: string, valid: (curr
     const current = await db.collections.get(key)
     if (!current || current.status !== 'draft' || current.deleted) throw new Error('O rascunho já foi alterado.')
     valid(current)
-    await db.collections.put({ ...current, status: 'pending', mutation: crypto.randomUUID(), updatedAt: new Date().toISOString() })
+    const idField = current.kind === 'diagnostico' ? 'interviewId' : 'code'
+    const values = { ...current.values, [idField]: String(current.values[idField] ?? '').trim() || current.id }
+    await db.collections.put({ ...current, values, status: 'pending', mutation: crypto.randomUUID(), updatedAt: new Date().toISOString() })
     await db.editBackups.delete(key)
   })
 }

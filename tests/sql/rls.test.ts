@@ -3,7 +3,7 @@ import { PGlite } from '@electric-sql/pglite'
 import { postgis } from '@electric-sql/pglite-postgis'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { categories } from '../../src/domain/forms'
-import { fictitiousPosition } from '../../src/domain/spatial'
+import { fictitiousPosition } from '../fixtures/position'
 import { initialCollection, type Collection } from '../../src/domain/types'
 
 const pg = new PGlite({ extensions: { postgis } })

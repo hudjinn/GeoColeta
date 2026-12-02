@@ -14,7 +14,7 @@ const condition = select('conservation', 'Estado de conservação', conservation
 const material = select('material', 'Material', ['Madeira', 'Concreto', 'Metal', 'Plástico', 'Outro'])
 
 export const lotFields = [
-  field('code', 'Identificador do lote', 'text', true), field('collector', 'Responsável pela coleta', 'text', true),
+  field('collector', 'Seu nome', 'text', true),
   field('municipality', 'Município', 'text', true), ...text([['district', 'Bairro ou comunidade'], ['street', 'Logradouro'], ['number', 'Número']]),
   field('date', 'Data do levantamento', 'date', true),
   select('use', 'Uso predominante', ['Residencial', 'Comercial', 'Institucional', 'Industrial', 'Misto', 'Terreno vazio', 'Outro']),
@@ -22,7 +22,7 @@ export const lotFields = [
   field('notes', 'Observações', 'textarea'),
 ]
 export const infraFields = [
-  field('code', 'Identificador do elemento', 'text', true), field('collector', 'Responsável pela coleta', 'text', true),
+  field('collector', 'Seu nome', 'text', true),
   field('date', 'Data e horário', 'datetime-local', true), condition, field('notes', 'Observações', 'textarea'),
 ]
 export const squareFields = [
@@ -57,7 +57,7 @@ export const categories: Category[] = categorySeeds.map((item, i) => ({
 }))
 export const interview = [
   { code: 'ID', title: 'Identificação', fields: [
-    field('interviewId', 'ID', 'text', true), field('date', 'Data', 'date', true),
+    field('date', 'Data', 'date', true),
     field('respondent', 'Nome do entrevistado', 'text', true),
     ...text([['community', 'Comunidade/bairro'], ['municipality', 'Município'], ['territory', 'Território']]),
     field('collector', 'Entrevistador', 'text', true), select('consent', 'Consentimento', binary, true),
@@ -101,17 +101,19 @@ export const interview = [
   ], 'textarea') },
 ]
 export function validateCollection(c: Collection) {
+  validateIdentification(c)
+  if (c.kind === 'lote') {
+    polygon(c.vertices)
+    if (c.geometry?.type !== 'Polygon') throw new Error('Feche o lote antes de concluir a coleta.')
+  } else if (!c.reading || !validXY(xy(c.reading))) throw new Error('Capture a posição antes de concluir.')
+}
+
+export function validateIdentification(c: Collection) {
+  if (c.kind === 'diagnostico' && c.values.consent !== yes) throw new Error('Confirme o consentimento antes de continuar.')
   const fields = c.kind === 'lote' ? lotFields : c.kind === 'infra' ? infraFields : interview[0].fields
   const missing = fields.filter(f => f.required && !String(c.values[f.key] ?? '').trim())
   if (missing.length) throw new Error('Preencha os campos obrigatórios: ' + missing.map(f => f.label).join(', ') + '.')
-  if (c.kind === 'lote') {
-    polygon(c.vertices)
-    if (c.geometry?.type !== 'Polygon') throw new Error('Finalize o polígono antes de concluir a coleta.')
-  } else {
-    if (c.kind === 'infra' && (!c.square || !c.values.category)) throw new Error('Selecione uma praça e um tipo de infraestrutura.')
-    if (c.kind === 'diagnostico' && c.values.consent !== yes) throw new Error('A conclusão exige consentimento afirmativo.')
-    if (!c.reading || !validXY(xy(c.reading))) throw new Error('Capture uma coordenada válida.')
-  }
+  if (c.kind === 'infra' && (!c.square || !c.values.category)) throw new Error('Escolha a praça e o tipo de infraestrutura.')
 }
 
 export function quality(c: Collection) {

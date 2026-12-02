@@ -3,7 +3,6 @@ import { Cloud, CloudOff, Download, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router-dom'
 import { createCampaign, joinCampaign, loadRemote, reloadConflict } from '../data/sync'
 import { supabase } from '../data/client'
-import { addDemoData } from '../data/demo'
 import { discardCollection } from '../data/db'
 import { recordName } from '../domain/export'
 import { statuses, type Collection, tolerances } from '../domain/types'
@@ -43,15 +42,15 @@ export function Access({ beginDemo, online }: { beginDemo: () => void; online: b
         <button className="button" type="button" onClick={() => { setSignup(!signup); setMessage('') }}>{signup ? 'Já tenho conta' : 'Criar conta'}</button>
       </div>
     </form>
-    <div className="panel stack"><h2>Praticar sem conta</h2><p className="muted">Use os três formulários com coordenadas fictícias. As coletas de demonstração ficam neste dispositivo.</p>
-      <button className="button" onClick={beginDemo}>Entrar na demonstração</button>
+    <div className="panel stack"><h2>Praticar sem conta</h2><p className="muted">Use a localização do aparelho. As coletas ficam neste dispositivo.</p>
+      <button className="button" onClick={beginDemo}>Praticar neste dispositivo</button>
     </div>
   </div>
 }
 
-export function Settings({ workspace, theme, onTheme, onTolerance, onDemo, onLogout, localDemo, identity, install }: {
+export function Settings({ workspace, theme, onTheme, onTolerance, onLogout, localDemo, identity, install }: {
   workspace: Workspace; theme: string; onTheme: (v: string) => void; onTolerance: (v: number) => void
-  onDemo: (value: boolean) => void; onLogout: () => void; localDemo: boolean; identity: string; install?: () => void
+  onLogout: () => void; localDemo: boolean; identity: string; install?: () => void
 }) {
   const [invite, setInvite] = useState('')
   const [message, setMessage] = useState('')
@@ -63,8 +62,6 @@ export function Settings({ workspace, theme, onTheme, onTolerance, onDemo, onLog
         <label>Tolerância padrão<select value={workspace.tolerance} onChange={e => onTolerance(Number(e.target.value))}>{tolerances.map(t => <option key={t} value={t}>{t} m</option>)}</select></label>
       </div>
       <p className="muted">A tolerância segue o objetivo didático da atividade. Uma campanha define seu próprio valor.</p>
-      <label className="check"><input type="checkbox" checked={workspace.demo} disabled={localDemo} onChange={e => onDemo(e.target.checked)} /> Disponibilizar coordenadas fictícias</label>
-      {localDemo && <button className="button" onClick={() => void addDemoData(workspace.tolerance).then(() => setMessage('Três coletas fictícias disponíveis em Minhas coletas.')).catch(e => setMessage(errorText(e)))}>Carregar exemplos fictícios</button>}
     </section>
     {!localDemo && <form className="panel stack" onSubmit={async e => {
       e.preventDefault(); setMessage('')
@@ -84,7 +81,7 @@ export function Settings({ workspace, theme, onTheme, onTolerance, onDemo, onLog
     </section>
     <section className="panel stack"><h2>Conta neste dispositivo</h2><p>{identity}</p>
       <p className="muted">Cada conta acessa seus próprios rascunhos no aplicativo. Em aparelhos compartilhados, o armazenamento local exige controles adicionais para entrevistas reais.</p>
-      <button className="button danger" onClick={onLogout}>{localDemo ? 'Sair da demonstração' : 'Sair da conta'}</button>
+      <button className="button danger" onClick={onLogout}>{localDemo ? 'Sair da prática local' : 'Sair da conta'}</button>
     </section>
   </div>
 }
@@ -100,7 +97,7 @@ export function SyncView({ records, workspace, localDemo, onSync }: { records: C
       try { await onSync() } catch (e) { setMessage(errorText(e)) } finally { setBusy(false) }
     }}><RefreshCw size={17} /> {busy ? 'Sincronizando…' : 'Sincronizar agora'}</button></div>
     <div className="panel section-heading"><span className="actions">{workspace.online ? <Cloud size={20} /> : <CloudOff size={20} />}{workspace.online ? 'Conectado' : 'Offline'}</span><strong>{items.length} na fila</strong></div>
-    {localDemo && <p className="notice neutral">Demonstração local. As coletas desta sessão podem ser consultadas e exportadas neste dispositivo.</p>}
+    {localDemo && <p className="notice neutral">Prática local. Você pode consultar e exportar as coletas neste dispositivo.</p>}
     {message && <p className="notice bad" role="alert">{message}</p>}
     {items.length ? items.map(r => <article className="panel stack" key={r.id}>
       <div className="section-heading"><strong>{r.deleted ? 'Exclusão · ' : ''}{recordName(r)}</strong><span className={'chip status-' + r.status}>{statuses[r.status]}</span></div>

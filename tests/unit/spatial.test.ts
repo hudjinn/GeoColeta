@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { experimentalMean, fictitiousPosition, formatAngle, polygon, readingFromPosition, sirgas, utm, validXY, xy } from '../../src/domain/spatial'
+import { experimentalMean, formatAngle, polygon, readingFromPosition, sirgas, utm, validXY, xy } from '../../src/domain/spatial'
+import { fictitiousPosition } from '../fixtures/position'
 import type { Reading } from '../../src/domain/types'
 
 const samples = [0, 1, 2, 3, 4].map(fictitiousPosition)

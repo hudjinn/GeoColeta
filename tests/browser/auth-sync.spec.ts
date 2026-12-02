@@ -68,7 +68,9 @@ test('retoma envio de uma coleta autenticada, preserva foto e isola duas contas'
   await signIn('aluno@example.test')
   await page.getByRole('navigation').getByRole('link', { name: 'Configurações' }).click()
   await expect(page.getByText('aluno@example.test')).toBeVisible()
-  await page.getByLabel('Disponibilizar coordenadas fictícias').check()
+  await expect(page.getByLabel('Disponibilizar coordenadas fictícias')).toHaveCount(0)
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: -3.74, longitude: -38.52, accuracy: 9 })
   await page.getByRole('link', { name: 'Início', exact: true }).click()
   await page.getByRole('button', { name: /Diagnóstico territorial/ }).click()
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
@@ -76,9 +78,12 @@ test('retoma envio de uma coleta autenticada, preserva foto e isola duas contas'
   await page.getByLabel('Consentimento').selectOption('Sim')
   await page.getByLabel('Nome do entrevistado').fill('Pessoa fictícia')
   await page.getByLabel('Entrevistador').fill('Aluno fictício')
-  await page.getByRole('button', { name: 'Usar coordenada fictícia' }).click()
-  await page.getByRole('button', { name: 'Capturar posição atual' }).click()
-  await page.getByRole('button', { name: /7 OBG&PT/ }).click()
+  await page.getByRole('button', { name: 'Capturar posição', exact: true }).click()
+  await expect(page.getByText(/Posição salva/)).toBeVisible()
+  for (let step = 2; step <= 7; step++) {
+    await page.getByRole('button', { name: 'Continuar' }).click()
+    await expect(page.getByText('Etapa ' + step + ' de 7', { exact: true })).toBeVisible()
+  }
   await page.getByLabel('Galeria').setInputFiles({ name: 'contexto.png', mimeType: 'image/png', buffer: png })
   await expect(page.getByRole('img', { name: 'Fotografia da coleta' })).toBeVisible()
   await page.getByRole('button', { name: 'Concluir coleta' }).click()
@@ -94,6 +99,8 @@ test('retoma envio de uma coleta autenticada, preserva foto e isola duas contas'
   await page.getByRole('button', { name: 'Sincronizar agora' }).click()
   await expect(page.getByRole('heading', { name: 'Fila vazia' })).toBeVisible()
   expect([staged, uploads, versions.size, finished]).toEqual([2, 2, 1, true])
+  const [id, stored] = [...versions][0]
+  expect(stored.payload).toMatchObject({ values: { interviewId: id }, reading: { method: 'gps', latitude: -3.74, longitude: -38.52 } })
 
   await page.getByRole('navigation').getByRole('link', { name: 'Configurações' }).click()
   await page.getByRole('button', { name: 'Sair da conta' }).click()

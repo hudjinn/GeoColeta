@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-Abra o endereço exibido pelo Vite. Para experimentar os formulários sem Supabase, escolha **Entrar → Entrar na demonstração**. Em **Configurações → Carregar exemplos fictícios**, são criados um lote, uma árvore de praça e uma entrevista. É possível navegar, filtrar e exportar os exemplos no dispositivo. Para testar a instalação e a abertura offline, use o build de produção.
+Abra o endereço exibido pelo Vite. Para praticar sem Supabase, escolha **Entrar → Praticar neste dispositivo**. Use a localização do aparelho para registrar, consultar e exportar suas coletas locais. Para testar a instalação e a abertura offline, use o build de produção.
 
 ```bash
 npm run build
@@ -24,9 +24,9 @@ Copie [`.env.example`](.env.example) para `.env.local` e preencha `VITE_SUPABASE
 
 | Área | Fluxo |
 | --- | --- |
-| Cadastro de lotes | Identificação, captura ou digitação de vértices, revisão da sequência, fechamento validado, área e perímetro geodésicos, tabela de coordenadas e fotos. |
-| Inventário de praças | Cadastro e reutilização de praças, campanha, ponto por elemento, atributos por categoria, conservação, fotos, mapa com agrupamento, legenda e filtros. |
-| Diagnóstico territorial | Sete etapas com salvamento automático, confirmação de consentimento, perguntas condicionais, respostas auxiliares e entrevista fictícia por padrão. |
+| Cadastro de lotes | Três etapas para descrever o lote, marcar os cantos e revisar área, perímetro e fotos. |
+| Inventário de praças | Duas etapas para identificar o elemento e registrar posição e foto. Atributos por categoria ficam disponíveis em detalhes. |
+| Diagnóstico territorial | Sete etapas curtas com consentimento, salvamento automático e perguntas complementares recolhidas. Os dados da entrevista didática são simulados, e a posição é capturada no local. |
 | Captura | Leitura única e acompanhamento do dispositivo, horário, altitude e incerteza quando disponíveis, observações, histórico, círculo de incerteza, cinco leituras e dispersão experimental. |
 | Minhas coletas | Consulta, edição e exclusão de registros próprios, filtros, mapa, qualidade e exportação CSV, XLSX ou GeoJSON. Polígonos e vértices têm saídas independentes. |
 | Professor | Criação de campanhas de treinamento ou reais, tolerância por campanha, consulta às entregas recebidas, mapa, alertas de qualidade, envios incompletos e exportações. |

@@ -21,6 +21,15 @@ beforeEach(async () => {
 })
 
 describe('persistência local e sincronização', () => {
+  it('usa o UUID como identificador ao concluir e mantém identificadores anteriores', async () => {
+    const lot = initialCollection('one', 'lote', 10)
+    const element = { ...initialCollection('one', 'infra', 10), values: { code: 'Elemento anterior' } }
+    await db.collections.bulkAdd([lot, element])
+    await completeCollection('one', lot.id, () => undefined)
+    await completeCollection('one', element.id, () => undefined)
+    expect((await db.collections.get(['one', lot.id]))?.values.code).toBe(lot.id)
+    expect((await db.collections.get(['one', element.id]))?.values.code).toBe('Elemento anterior')
+  })
   it('recupera o rascunho e o blob após reabrir o IndexedDB, com isolamento por conta', async () => {
     const draft = initialCollection('one', 'lote', 10)
     await db.collections.add(draft)

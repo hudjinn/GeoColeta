@@ -43,7 +43,7 @@ export function Quality({ record }: { record: Collection }) {
   </div>
 }
 
-export function LotResult({ record, online }: { record: Collection; online: boolean }) {
+export function LotResult({ record, online, compact = false }: { record: Collection; online: boolean; compact?: boolean }) {
   if (record.geometry?.type !== 'Polygon') return <p className="notice warn">Finalize o polígono para calcular o resultado.</p>
   try {
     const result = polygon(record.vertices)
@@ -51,14 +51,15 @@ export function LotResult({ record, online }: { record: Collection; online: bool
       <FieldMap online={online} items={[{ id: record.id, geometry: result.geometry }]} vertices={record.vertices} />
       <dl className="stats">
         <div><dt>Área</dt><dd>{number(result.squareMeters, 2)} m²</dd></div>
-        <div><dt>Área em hectares</dt><dd>{number(result.squareMeters / 10_000, 5)} ha</dd></div>
+        {!compact && <div><dt>Área em hectares</dt><dd>{number(result.squareMeters / 10_000, 5)} ha</dd></div>}
         <div><dt>Perímetro</dt><dd>{number(result.perimeter, 2)} m</dd></div>
         <div><dt>Vértices</dt><dd>{record.vertices.length}</dd></div>
-        <div><dt>Fechamento do perímetro</dt><dd>{number(meters(xy(record.vertices[0]), xy(record.vertices.at(-1)!)), 2)} m</dd></div>
+        {!compact && <div><dt>Fechamento do perímetro</dt><dd>{number(meters(xy(record.vertices[0]), xy(record.vertices.at(-1)!)), 2)} m</dd></div>}
       </dl>
       <p className="muted">A área obtida com o smartphone é uma estimativa didática. Levantamentos cadastrais ou topográficos de precisão exigem procedimentos e equipamentos específicos.</p>
-      <Quality record={record} />
-      <Vertices vertices={record.vertices} />
+      {compact ? <details className="form-detail"><summary>Qualidade e coordenadas dos cantos</summary>
+        <Quality record={record} /><Vertices vertices={record.vertices} />
+      </details> : <><Quality record={record} /><Vertices vertices={record.vertices} /></>}
     </div>
   } catch (error) { return <p className="notice bad" role="alert">{(error as Error).message}</p> }
 }

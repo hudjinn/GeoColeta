@@ -3,7 +3,8 @@ import ExcelJS from 'exceljs'
 import { csv, geojson, sheets, xlsx } from '../../src/domain/export'
 import { binary, categories, interview, validateCollection } from '../../src/domain/forms'
 import { bpcNote, interviewColumns } from '../../src/domain/interviewWorkbook'
-import { fictitiousPosition, polygon, xy } from '../../src/domain/spatial'
+import { polygon, xy } from '../../src/domain/spatial'
+import { fictitiousPosition } from '../fixtures/position'
 import { initialCollection, type Collection } from '../../src/domain/types'
 
 const base = initialCollection('owner', 'diagnostico', 10)

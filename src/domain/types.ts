@@ -38,6 +38,6 @@ export const initialCollection = (owner: string, kind: Kind, tolerance: number):
   return {
     id: crypto.randomUUID(), owner, kind, status: 'draft', campaignId: null,
     createdAt: time, updatedAt: time, step: 0, tolerance, values: {}, extra: {},
-    vertices: [], history: [], photos: [], revision: 0, mutation: crypto.randomUUID(), fictitious: kind === 'diagnostico' || owner === demoOwner,
+    vertices: [], history: [], photos: [], revision: 0, mutation: crypto.randomUUID(), fictitious: kind === 'diagnostico',
   }
 }

@@ -8,8 +8,17 @@ type Cell = string | number | boolean | null
 type Row = Record<string, Cell>
 type Sheet = { name: string; headers: string[]; rows: Row[]; sourceLayout?: { number: number; title: string } }
 export type ExportFormat = 'csv' | 'xlsx' | 'geojson'
-export const recordName = (r: Collection) => String(r.values.code || r.values.interviewId || r.values.respondent || 'Coleta sem identificação')
-const fieldsToRow = (fields: Field[], values: Collection['values']) => Object.fromEntries(fields.map(f => [f.label, values[f.key] ?? null]))
+export function recordName(r: Collection) {
+  const legacyCode = r.values.code || r.values.interviewId
+  if (legacyCode && legacyCode !== r.id) return String(legacyCode)
+  if (r.kind === 'diagnostico') return String(r.values.respondent || 'Entrevista')
+  if (r.kind === 'infra') return r.square ? 'Infraestrutura · ' + r.square.name : 'Elemento de praça'
+  const location = r.values.street || r.values.district || r.values.municipality
+  return location ? 'Lote · ' + location : 'Lote'
+}
+const fieldsToRow = (fields: Field[], values: Collection['values']) => Object.fromEntries(
+  fields.map(f => [f.label === 'Seu nome' && f.key === 'collector' ? 'Responsável pela coleta' : f.label, values[f.key] ?? null]),
+)
 const coordinateHeaders = ['Latitude WGS 84', 'Longitude WGS 84', 'Latitude SIRGAS 2000', 'Longitude SIRGAS 2000', 'Este UTM 24S (m)', 'Norte UTM 24S (m)',
   'SRC origem', 'SRC geográfico de entrega', 'SRC projetado de entrega', 'Incerteza horizontal (m)', 'Altitude (m)', 'Incerteza vertical (m)', 'Horário da leitura', 'Método', 'Condições do ambiente', 'Leituras da média']
 function readingRow(reading?: Reading): Row {
@@ -34,14 +43,14 @@ function lotData(r: Collection): Row {
   const q = quality(r)
   const geometry = result.geometry
   const ring = geometry.type === 'Polygon' ? geometry.coordinates[0] : []
-  return { ...metadata(r), ...fieldsToRow(lotFields, r.values), 'Área (m²)': result.squareMeters,
+  return { ...metadata(r), 'Identificador do lote': r.values.code ?? r.id, ...fieldsToRow(lotFields, r.values), 'Área (m²)': result.squareMeters,
     'Área (ha)': result.squareMeters / 10_000, 'Perímetro (m)': result.perimeter, Vértices: r.vertices.length,
     'Incerteza média (m)': q.average, 'Incerteza máxima (m)': q.maximum, 'Acima da tolerância': q.above,
     'WKT EPSG:4326': wkt(ring, p => p), 'WKT EPSG:4674': wkt(ring, sirgas), 'WKT EPSG:31984': wkt(ring, utm) }
 }
 function infraData(r: Collection, categories: Category[]): Row {
   const c = categories.find(c => c.id === r.values.category)
-  return { ...metadata(r), ...fieldsToRow(infraFields, r.values), Praça: r.square?.name ?? null, Município: r.square?.municipality ?? null,
+  return { ...metadata(r), 'Identificador do elemento': r.values.code ?? r.id, ...fieldsToRow(infraFields, r.values), Praça: r.square?.name ?? null, Município: r.square?.municipality ?? null,
     Bairro: r.square?.district ?? null, Categoria: c?.label ?? String(r.values.category ?? ''), ...fieldsToRow(c?.fields ?? [], r.extra), ...readingRow(r.reading) }
 }
 export function sheets(records: Collection[], categories: Category[], lots: 'polygons' | 'vertices') {

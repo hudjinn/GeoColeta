@@ -128,7 +128,7 @@ export default function App() {
     <header className="app-header"><div className="header-inner">
       <NavLink className="brand" to="/" aria-label="GeoColeta, início"><span className="brand-icon"><MapPinned size={23} /></span><span>Geo<span>Coleta</span><small>WEBGIS DE CAMPO</small></span></NavLink>
       <div className="header-actions">
-        {demo && <span className="chip demo-chip"><FlaskConical size={15} /> Demonstração</span>}
+        {demo && <span className="chip demo-chip"><FlaskConical size={15} /> Prática local</span>}
         <span className={'chip connection ' + (online ? 'connected' : '')}>{online ? <Signal size={15} /> : <SignalZero size={15} />}{online ? 'Online' : 'Offline'}</span>
         <button className="button icon theme-toggle" type="button" aria-label="Alternar tema" onClick={() => setTheme(theme === 'light' ? 'dark' : 'light')}><Sun size={19} /></button>
         {!owner && authReady && <NavLink to="/acesso" className="button login"><LogIn size={16} /> Entrar</NavLink>}
@@ -138,7 +138,7 @@ export default function App() {
     {update && <div className="app-message notice neutral" role="status">Uma atualização está disponível.<button className="button" onClick={update}>Atualizar aplicativo</button></div>}
     {offlineReady && <div className="app-message notice good" role="status">Aplicativo pronto para abrir offline.<button className="button" onClick={() => setOfflineReady(false)}>Fechar</button></div>}
     <main className="app-main">
-      {owner ? <WorkspaceApp key={owner} owner={owner} online={online} localDemo={demo} identity={account?.email || 'Conta de demonstração'}
+      {owner ? <WorkspaceApp key={owner} owner={owner} online={online} localDemo={demo} identity={account?.email || 'Prática sem conta'}
         theme={theme} setTheme={setTheme} leave={() => void leave()} install={install ? () => { void install.prompt().then(() => install.userChoice).finally(() => setInstall(undefined)) } : undefined} /> :
         <Routes>
           <Route path="/" element={<Home onStart={() => navigate('/acesso')} active={false} online={online} pending={0} demo={false} />} />
@@ -158,11 +158,11 @@ function WorkspaceApp({ owner, online, localDemo, identity, theme, setTheme, lea
   const records = useLiveQuery(() => ownerCollections(owner), [owner], [])
   const reference = useLiveQuery(() => db.references.get(owner), [owner])
   const key = 'geocoleta-preferences-' + owner
-  const [prefs, setPrefs] = useState<{ tolerance: number; demo: boolean }>(() => {
+  const [prefs, setPrefs] = useState<{ tolerance: number }>(() => {
     try {
       const value = JSON.parse(stored(key) || '{}')
-      return { tolerance: tolerances.includes(value.tolerance) ? value.tolerance : 10, demo: value.demo === true }
-    } catch { return { tolerance: 10, demo: false } }
+      return { tolerance: tolerances.includes(value.tolerance) ? value.tolerance : 10 }
+    } catch { return { tolerance: 10 } }
   })
   const [error, setError] = useState('')
   const navigate = useNavigate()
@@ -195,7 +195,7 @@ function WorkspaceApp({ owner, online, localDemo, identity, theme, setTheme, lea
     void sync().catch(() => { if (active.current) setError('Não foi possível consultar a fila de sincronização.') })
   }, [count, localDemo, online, sync])
 
-  const workspace: Workspace = { owner, online, demo: localDemo || prefs.demo, tolerance: prefs.tolerance,
+  const workspace: Workspace = { owner, online, tolerance: prefs.tolerance,
     campaigns: reference?.campaigns ?? [], categories: reference?.categories.length ? reference.categories : categories,
     squares: reference?.squares ?? [], role: reference?.role ?? 'aluno', refresh }
   async function start(kind: Kind) {
@@ -203,15 +203,14 @@ function WorkspaceApp({ owner, online, localDemo, identity, theme, setTheme, lea
     try {
       const draft = initialCollection(owner, kind, workspace.tolerance)
       const date = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString()
-      draft.values = kind === 'diagnostico' ? { date: date.slice(0, 10), interviewId: draft.id } :
-        { date: date.slice(0, kind === 'infra' ? 16 : 10) }
+      draft.values = { date: date.slice(0, kind === 'infra' ? 16 : 10) }
       await db.collections.add(draft)
       navigate('/editar/' + draft.id)
     } catch { setError('Não foi possível criar um rascunho. Verifique o espaço de armazenamento.') }
   }
   return <div className="stack">
     {error && <p className="notice warn" role="alert">{error}</p>}
-    {localDemo && <div className="demo-banner"><FlaskConical size={17} /> Demonstração local · dados fictícios <NavLink to="/configuracoes">Configurações</NavLink></div>}
+    {localDemo && <div className="demo-banner"><FlaskConical size={17} /> Prática local · coletas neste dispositivo <NavLink to="/configuracoes">Configurações</NavLink></div>}
     {workspace.role === 'professor' && <NavLink className="teacher-link" to="/professor"><ShieldCheck size={18} /> Área do professor</NavLink>}
     <Routes>
       <Route path="/" element={<Home onStart={kind => void start(kind)} active online={online} pending={pending} demo={localDemo} />} />
@@ -221,7 +220,7 @@ function WorkspaceApp({ owner, online, localDemo, identity, theme, setTheme, lea
       <Route path="/mapa" element={<MapPage records={records} workspace={workspace} />} />
       <Route path="/sincronizacao" element={<SyncView records={records} workspace={workspace} localDemo={localDemo} onSync={() => sync(true)} />} />
       <Route path="/configuracoes" element={<Settings workspace={workspace} theme={theme} onTheme={setTheme}
-        onTolerance={tolerance => setPrefs(p => ({ ...p, tolerance }))} onDemo={demo => setPrefs(p => ({ ...p, demo }))} onLogout={leave}
+        onTolerance={tolerance => setPrefs(p => ({ ...p, tolerance }))} onLogout={leave}
         localDemo={localDemo} identity={identity} install={install} />} />
       <Route path="/professor" element={<Teacher workspace={workspace} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
