@@ -21,6 +21,7 @@ Como alternativa em um projeto novo, execute uma vez o conteúdo de cada arquivo
 | [202612010005_codigo_cadastro.sql](../supabase/migrations/202612010005_codigo_cadastro.sql) | Códigos de cadastro de 24 horas e validação de novas contas no Supabase Auth. |
 | [202612050006_nome_dos_coletores.sql](../supabase/migrations/202612050006_nome_dos_coletores.sql) | Consulta autorizada dos nomes atuais de quem entregou coletas na campanha. |
 | [202612050007_tolerancias_de_campo.sql](../supabase/migrations/202612050007_tolerancias_de_campo.sql) | Tolerâncias de 50 m e 100 m em campanhas e coletas. |
+| [202612050008_categoria_lixeira.sql](../supabase/migrations/202612050008_categoria_lixeira.sql) | Opção Lixeira na coleta de infraestrutura de praças. |
 
 ## Auth e Storage
 

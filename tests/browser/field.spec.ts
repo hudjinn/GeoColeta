@@ -137,7 +137,7 @@ test('salva vários elementos na mesma praça sem voltar ao início', async ({ p
   await expect(square).toHaveValue(registered)
   await expect(page.getByLabel('Tipo de infraestrutura')).toHaveValue('')
   await expect(page.getByRole('button', { name: 'Capturar posição', exact: true })).toBeVisible()
-  await page.getByLabel('Tipo de infraestrutura').selectOption({ label: 'Iluminação pública' })
+  await page.getByLabel('Tipo de infraestrutura').selectOption({ label: 'Lixeira' })
   await page.getByLabel('Estado de conservação').selectOption('Bom')
   await page.getByRole('button', { name: 'Capturar posição', exact: true }).click()
   await expect(page.getByText(/Posição salva/)).toBeVisible()

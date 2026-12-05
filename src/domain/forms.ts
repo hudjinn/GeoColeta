@@ -49,6 +49,7 @@ export const categorySeeds: CategorySeed[] = [
     ...bools([['maintenance', 'Necessidade de manutenção']]),
   ] },
   { code: 'outro', label: 'Outros', color: '#94a3b8', fields: [field('description', 'Descrição')] },
+  { code: 'lixeira', label: 'Lixeira', color: '#f97316', fields: [] },
 ]
 export const categories: Category[] = categorySeeds.map((item, i) => ({
   ...item, id: '00000000-0000-4000-8000-00000000000' + (i + 1),

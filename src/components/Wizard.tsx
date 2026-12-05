@@ -214,7 +214,7 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
           save(c => ({ values: { ...c.values, category: value }, extra: {} }))
         }}><option value="">Selecione</option>{categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
         <FormFields fields={infraFields} main={['conservation']} values={values} onChange={field} />
-        {category && <details className="form-detail" key={category.id}><summary>Detalhes de {category.label.toLocaleLowerCase('pt-BR')}</summary>
+        {category && category.fields.length > 0 && <details className="form-detail" key={category.id}><summary>Detalhes de {category.label.toLocaleLowerCase('pt-BR')}</summary>
           <FieldList fields={category.fields} values={extra} onChange={(k, v) => save(current => {
             const extra = { ...current.extra, [k]: v }
             if (v === '') delete extra[k]
