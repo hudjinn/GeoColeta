@@ -15,7 +15,7 @@ describe('diagnóstico e exportação', () => {
   it('preserva ausência de resposta e impede conclusão sem consentimento', () => {
     expect(binary).toContain('Prefere não responder')
     interview.forEach((step, i) => {
-      const originals = interviewColumns[i].filter(([key]) => key !== 'coordinates' && key !== 'interviewId').map(([key]) => key)
+      const originals = interviewColumns[i].filter(([key]) => !['coordinates', 'interviewId', 'collector'].includes(key)).map(([key]) => key)
       const fields = step.fields.filter(f => f.key !== 'interviewId').map(f => f.key)
       expect([...originals].sort()).toEqual([...fields].sort())
     })
@@ -30,6 +30,7 @@ describe('diagnóstico e exportação', () => {
     expect(book.worksheets.map(s => s.name)).toEqual(['ID', 'PSEI', 'E&T', 'AP&E', 'AC&P', 'V&AS', 'OBG&PT'])
     expect(book.worksheets.every((s, i) => s.getCell(4, interviewColumns[i].length + 2).value === base.id && s.getCell('B4').value === 'ID 1')).toBe(true)
     expect(book.getWorksheet('ID')?.getCell('H3').value).toBe('Coordenada GPS')
+    expect(book.getWorksheet('ID')?.getCell('I4').value).toBe('Pessoa fictícia')
     expect(book.getWorksheet('PSEI')?.getCell('C4').value).toBe(850)
     expect(book.getWorksheet('PSEI')?.getCell('E4').value).toBeNull()
     expect(book.getWorksheet('PSEI')?.getCell('C22').value).toBe(bpcNote)

@@ -172,6 +172,13 @@ describe('migrations com PostgreSQL/PostGIS', () => {
     expect(await stage(student, r)).toEqual(first)
     await finish(student, r)
     expect(await stage(student, r)).toEqual([{ result: { revision: 1, completed: true, obsolete: [] } }])
+    await pg.query('update auth.users set raw_user_meta_data=$2 where id=$1',
+      [student, JSON.stringify({ full_name: '  Ana  dos Santos ', email: 'privado@example.test' })])
+    const listCollectors = 'select * from public.gc_campaign_collectors($1,$2::uuid[])'
+    expect(await as(teacher, listCollectors, [campaign, [student, other]]))
+      .toEqual([{ owner_id: student, full_name: 'Ana dos Santos' }])
+    expect(await as(outsider, listCollectors, [campaign, [student]])).toEqual([])
+    expect(await as(student, listCollectors, [campaign, [student]])).toEqual([])
     expect(await as(student, 'select sequence,longitude,latitude from public.tb_lote_vertice where lote_id=$1 order by sequence', [r.id])).toHaveLength(4)
     expect(await as(teacher, 'select srid,wkt from public.gc_geometry($1)', [r.id])).toEqual([{ srid: 4674, wkt: expect.stringMatching(/^POLYGON/) }])
     const measures = await as(student, 'select square_meters,perimeter from public.tb_lote where id=$1', [r.id]) as { square_meters: number; perimeter: number }[]

@@ -1,6 +1,7 @@
 import { infraFields, interview, lotFields } from './forms'
 import { quality } from './forms'
 import { bpcNote, interviewColumns } from './interviewWorkbook'
+import { collectorName } from './people'
 import { polygon, sirgas, utm, xy } from './spatial'
 import type { Category, Collection, Field, Geometry, Reading, XY } from './types'
 
@@ -16,9 +17,8 @@ export function recordName(r: Collection) {
   const location = r.values.street || r.values.district || r.values.municipality
   return location ? 'Lote · ' + location : 'Lote'
 }
-const fieldsToRow = (fields: Field[], values: Collection['values']) => Object.fromEntries(
-  fields.map(f => [f.label === 'Seu nome' && f.key === 'collector' ? 'Responsável pela coleta' : f.label, values[f.key] ?? null]),
-)
+const fieldsToRow = (fields: Field[], values: Collection['values']) => Object.fromEntries(fields.map(f => [f.label, values[f.key] ?? null]))
+const author = (r: Collection): Row => ({ 'UUID do responsável': r.owner, 'Responsável pela coleta': collectorName(r) ?? null })
 const coordinateHeaders = ['Latitude WGS 84', 'Longitude WGS 84', 'Latitude SIRGAS 2000', 'Longitude SIRGAS 2000', 'Este UTM 24S (m)', 'Norte UTM 24S (m)',
   'SRC origem', 'SRC geográfico de entrega', 'SRC projetado de entrega', 'Incerteza horizontal (m)', 'Altitude (m)', 'Incerteza vertical (m)', 'Horário da leitura', 'Método', 'Condições do ambiente', 'Leituras da média']
 function readingRow(reading?: Reading): Row {
@@ -31,7 +31,7 @@ function readingRow(reading?: Reading): Row {
   return Object.fromEntries(coordinateHeaders.map((key, i) => [key, values[i]]))
 }
 const metadata = (r: Collection): Row => ({
-  UUID: r.id, 'UUID da campanha': r.campaignId, 'Tolerância (m)': r.tolerance, Atualização: r.updatedAt, 'Dados fictícios': r.fictitious,
+  UUID: r.id, 'UUID da campanha': r.campaignId, ...author(r), 'Tolerância (m)': r.tolerance, Atualização: r.updatedAt, 'Dados fictícios': r.fictitious,
   Fotografias: r.photos.length, 'Histórico de leituras': JSON.stringify(r.history),
 })
 const wkt = (ring: XY[], convert: (p: XY) => XY | null) => {
@@ -59,14 +59,15 @@ export function sheets(records: Collection[], categories: Category[], lots: 'pol
   const infra = records.filter(r => r.kind === 'infra' && r.geometry?.type === 'Point')
   const interviews = records.filter(r => r.kind === 'diagnostico' && r.reading)
   if (lot.length) result.push(lots === 'polygons' ? { name: 'Lotes', headers: [], rows: lot.map(lotData) } : {
-    name: 'Vértices', headers: [], rows: lot.flatMap(r => r.vertices.map((v, i) => ({ UUID: r.id, Lote: recordName(r), Vértice: i + 1, ...readingRow(v) }))),
+    name: 'Vértices', headers: [], rows: lot.flatMap(r => r.vertices.map((v, i) => ({ UUID: r.id, ...author(r), Lote: recordName(r), Vértice: i + 1, ...readingRow(v) }))),
   })
   if (infra.length) result.push({ name: 'Infraestrutura', headers: [], rows: infra.map(r => infraData(r, categories)) })
   if (interviews.length) result.push(...interview.map((step, i) => {
     const columns = interviewColumns[i]
     const rows = interviews.map(r => {
       const answers = Object.fromEntries(columns.map(([key, label]) => [
-        label, key === 'coordinates' && r.reading ? r.reading.latitude + ', ' + r.reading.longitude : r.values[key] ?? null,
+        label, key === 'coordinates' && r.reading ? r.reading.latitude + ', ' + r.reading.longitude :
+          key === 'collector' ? collectorName(r) ?? null : r.values[key] ?? null,
       ]))
       return { ...answers, UUID: r.id, ...(i === 0 ? { ...readingRow(r.reading), ...metadata(r) } : {}) }
     })
@@ -83,7 +84,7 @@ export function geojson(records: Collection[], categories: Category[], lots: 'po
     if (!r.geometry) return []
     if (r.kind === 'lote' && lots === 'vertices') return r.vertices.map((v, i) => ({
       type: 'Feature', id: r.id + '-V' + (i + 1), geometry: point(xy(v)),
-      properties: { UUID: r.id, Lote: recordName(r), Vértice: i + 1, ...readingRow(v) },
+      properties: { UUID: r.id, ...author(r), Lote: recordName(r), Vértice: i + 1, ...readingRow(v) },
     }))
     let geometry = r.geometry
     if (geometry.type === 'Polygon') {
@@ -91,7 +92,8 @@ export function geojson(records: Collection[], categories: Category[], lots: 'po
       const signed = ring.slice(1).reduce((total, p, i) => total + ring[i][0] * p[1] - p[0] * ring[i][1], 0)
       if (signed < 0) geometry = { type: 'Polygon', coordinates: [ring.slice().reverse()] }
     }
-    const attributes = r.kind === 'lote' ? lotData(r) : r.kind === 'infra' ? infraData(r, categories) : { ...metadata(r), ...r.values, ...readingRow(r.reading) }
+    const attributes = r.kind === 'lote' ? lotData(r) : r.kind === 'infra' ? infraData(r, categories) :
+      { ...metadata(r), ...r.values, collector: collectorName(r) ?? null, ...readingRow(r.reading) }
     return [{ type: 'Feature', id: r.id, geometry, properties: { Formulário: r.kind, ...attributes } }]
   })
   return { type: 'FeatureCollection', features }

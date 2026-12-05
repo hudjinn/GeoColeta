@@ -1,5 +1,6 @@
 import { client } from './client'
 import { db } from './db'
+import { collectorName, fullName } from '../domain/people'
 import type { Campaign, Category, Collection, Square } from '../domain/types'
 
 const bucket = 'geocoleta-fotos'
@@ -13,7 +14,9 @@ const toRecord = (r: Remote): Collection => ({ ...r.payload, owner: r.owner_id, 
 async function verifyAccount(owner: string) {
   const { data, error } = await client().auth.getSession()
   if (error) throw error
-  if (data.session?.user.id !== owner) throw new Error('Entre com a conta que criou a coleta.')
+  const user = data.session?.user
+  if (user?.id !== owner) throw new Error('Entre com a conta que criou a coleta.')
+  return user
 }
 
 export async function loadReference(owner: string) {
@@ -45,7 +48,19 @@ export async function loadRemote(owner: string, campaignId?: string): Promise<Co
     cursor = data[data.length - 1].id
     if (data.length < 200) break
   }
-  if (campaignId) return results.map(toRecord)
+  if (campaignId) {
+    const owners = [...new Set(results.map(row => row.owner_id))]
+    const names = new Map<string, string | undefined>()
+    for (let index = 0; index < owners.length; index += 200) {
+      const { data, error } = await client().rpc('gc_campaign_collectors', {
+        p_campaign_id: campaignId, p_owner_ids: owners.slice(index, index + 200),
+      })
+      if (error?.code === 'PGRST202') break
+      if (error) throw error
+      for (const profile of data ?? []) names.set(profile.owner_id, fullName(profile.full_name))
+    }
+    return results.map(row => ({ ...toRecord(row), collectorName: names.get(row.owner_id) }))
+  }
   await db.transaction('rw', db.collections, async () => {
     for (const row of results) {
       const key: [string, string] = [owner, row.id]
@@ -91,15 +106,16 @@ async function send(record: Collection, active: () => boolean) {
   const key: [string, string] = [owner, id]
   const verifyActiveAccount = async () => {
     if (!active()) throw new Error('Sessão local encerrada.')
-    await verifyAccount(owner)
+    return verifyAccount(owner)
   }
-  await verifyActiveAccount()
+  const user = await verifyActiveAccount()
+  const values = { ...record.values, collector: collectorName(record, fullName(user.user_metadata?.full_name)) ?? owner }
   const photos = record.photos.map(p => ({
     id: p.id, caption: p.caption, time: p.time, path: owner + '/' + id + '/' + p.id + '.jpg',
   }))
   const payload = {
     id, mutation, kind: record.kind, campaignId: record.campaignId, createdAt: record.createdAt, updatedAt: record.updatedAt,
-    step: record.step, tolerance: record.tolerance, values: record.values, extra: record.extra, vertices: record.vertices,
+    step: record.step, tolerance: record.tolerance, values, extra: record.extra, vertices: record.vertices,
     vertexCaptureOrder: record.vertexCaptureOrder, reading: record.reading, history: record.history, square: record.square,
     geometry: record.geometry, fictitious: record.fictitious, photos,
   }
@@ -124,7 +140,7 @@ async function send(record: Collection, active: () => boolean) {
     const current = await db.collections.get(key)
     if (current?.mutation !== mutation) return
     if (deleted) await db.collections.delete(key)
-    else await db.collections.put({ ...current, revision: staged.revision, status: 'synced', error: undefined, retryAt: undefined,
+    else await db.collections.put({ ...current, values, revision: staged.revision, status: 'synced', error: undefined, retryAt: undefined,
       photos: current.photos.map((photo, i) => ({ ...photo, path: photos[i].path })) })
   })
 }

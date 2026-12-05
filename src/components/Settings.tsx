@@ -5,6 +5,7 @@ import { getSignupCode, joinCampaign, loadRemote, reloadConflict } from '../data
 import { supabase } from '../data/client'
 import { discardCollection } from '../data/db'
 import { recordName } from '../domain/export'
+import { fullName } from '../domain/people'
 import { statuses, type Collection, tolerances } from '../domain/types'
 import { CollectionMap, ExportControls, issues } from './Records'
 import { CampaignManager } from './CampaignManager'
@@ -13,6 +14,7 @@ import type { Workspace } from './Wizard'
 const errorText = (err: unknown) => err && typeof err === 'object' && 'message' in err ? String(err.message) : 'Não foi possível concluir a operação.'
 export function Access({ beginDemo, online }: { beginDemo: () => void; online: boolean }) {
   const [email, setEmail] = useState('')
+  const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [signupCode, setSignupCode] = useState('')
   const [busy, setBusy] = useState(false)
@@ -30,11 +32,13 @@ export function Access({ beginDemo, online }: { beginDemo: () => void; online: b
   async function submit(e: FormEvent) {
     e.preventDefault()
     if (!supabase || !online || busy || (signup && (registration === 'checking' || registration === 'code' && !signupCode.trim()))) return
+    const completeName = fullName(name)
+    if (signup && !completeName) { setMessage('Informe seu nome completo.'); return }
     setBusy(true); setMessage('')
     try {
       const result = signup ? await supabase.auth.signUp({
         email, password, options: {
-          data: registration === 'code' ? { geocoleta_signup_code: signupCode.trim() } : undefined,
+          data: { full_name: completeName, ...(registration === 'code' ? { geocoleta_signup_code: signupCode.trim() } : {}) },
           emailRedirectTo: new URL(import.meta.env.BASE_URL, window.location.origin).href,
         },
       }) : await supabase.auth.signInWithPassword({ email, password })
@@ -53,6 +57,7 @@ export function Access({ beginDemo, online }: { beginDemo: () => void; online: b
     <form className="panel stack" onSubmit={submit}>
       {!supabase && <p className="notice neutral">O Supabase precisa ser configurado para habilitar contas e sincronização.</p>}
       {!online && <p className="notice warn">A primeira autenticação exige internet.</p>}
+      {signup && <label>Nome completo<input autoComplete="name" maxLength={120} required value={name} onChange={e => setName(e.target.value)} /></label>}
       <label>E-mail<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
       <label>Senha<input type="password" autoComplete={signup ? 'new-password' : 'current-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} /></label>
       {signup && registration === 'code' && <label>Código do professor<input autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={64}
@@ -72,12 +77,27 @@ export function Access({ beginDemo, online }: { beginDemo: () => void; online: b
   </div>
 }
 
-export function Settings({ workspace, theme, onTheme, onTolerance, onLogout, localDemo, identity, install }: {
+export function Settings({ workspace, theme, onTheme, onTolerance, onLogout, localDemo, install }: {
   workspace: Workspace; theme: string; onTheme: (v: string) => void; onTolerance: (v: number) => void
-  onLogout: () => void; localDemo: boolean; identity: string; install?: () => void
+  onLogout: () => void; localDemo: boolean; install?: () => void
 }) {
   const [invite, setInvite] = useState('')
   const [message, setMessage] = useState('')
+  const [profileMessage, setProfileMessage] = useState('')
+  const [savingProfile, setSavingProfile] = useState(false)
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!workspace.online || savingProfile || !supabase) return
+    const name = fullName(new FormData(event.currentTarget).get('full_name'))
+    if (!name) { setProfileMessage('Informe seu nome completo.'); return }
+    setSavingProfile(true); setProfileMessage('')
+    try {
+      const { error } = await supabase.auth.updateUser({ data: { full_name: name } })
+      if (error) throw error
+      setProfileMessage('Nome salvo.')
+    } catch (e) { setProfileMessage(errorText(e)) }
+    finally { setSavingProfile(false) }
+  }
   return <div className="stack narrow"><div><h1>Configurações</h1><p className="muted">Preferências, acesso e instalação em campo.</p></div>
     <section className="panel stack">
       <h2>Preferências</h2>
@@ -103,7 +123,12 @@ export function Settings({ workspace, theme, onTheme, onTolerance, onLogout, loc
       <p>Android: no menu do Chrome, toque em Instalar app ou Adicionar à tela inicial.</p>
       <p>iPhone: no Safari, toque em Compartilhar e depois em Adicionar à Tela de Início.</p>
     </section>
-    <section className="panel stack"><h2>Conta neste dispositivo</h2><p>{identity}</p>
+    <section className="panel stack"><h2>Conta neste dispositivo</h2>
+      {localDemo ? <p>Prática sem conta</p> : <form className="stack" onSubmit={saveProfile}>
+        <label>Nome completo<input key={workspace.fullName} name="full_name" autoComplete="name" maxLength={120} required defaultValue={workspace.fullName} /></label>
+        <button className="button" disabled={!workspace.online || savingProfile}>Salvar nome</button>
+        {profileMessage && <p role="status">{profileMessage}</p>}
+      </form>}
       <p className="muted">Cada conta acessa seus próprios rascunhos no aplicativo. Em aparelhos compartilhados, o armazenamento local exige controles adicionais para entrevistas reais.</p>
       <button className="button danger" onClick={onLogout}>{localDemo ? 'Sair da prática local' : 'Sair da conta'}</button>
     </section>

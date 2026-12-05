@@ -17,6 +17,7 @@ export type Field = { key: string; label: string; type?: 'text' | 'date' | 'date
 export type Category = { id: string; code: string; label: string; color: string; fields: Field[] }
 export type Collection = {
   id: string; owner: string; kind: Kind; status: Status; campaignId: string | null
+  collectorName?: string
   createdAt: string; updatedAt: string; step: number; tolerance: number
   values: Values; extra: Values; vertices: Reading[]; reading?: Reading
   history: Reading[]; vertexCaptureOrder?: string[]; photos: Photo[]; square?: Square; geometry?: Geometry

@@ -4,10 +4,10 @@ const student = '2d0ae43d-14fd-46ef-a451-fc1473a1401d'
 const another = '5752be7a-923c-4ce9-a8cf-a1bd989af01b'
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAFUlEQVR4nGM80JPAQAgwEVQx7BUBAPZfAbz8rkFcAAAAAElFTkSuQmCC', 'base64')
 
-function session(id: string, email: string) {
+function session(id: string, email: string, fullName?: string) {
   const expires = Math.floor(Date.now() / 1000) + 3600
   const base64 = (value: object) => Buffer.from(JSON.stringify(value)).toString('base64url')
-  const user = { id, email, role: 'authenticated', aud: 'authenticated', user_metadata: {}, app_metadata: {}, created_at: new Date().toISOString() }
+  const user = { id, email, role: 'authenticated', aud: 'authenticated', user_metadata: { full_name: fullName }, app_metadata: {}, created_at: new Date().toISOString() }
   return { user, access_token: base64({ alg: 'HS256', typ: 'JWT' }) + '.' + base64({ sub: id, exp: expires }) + '.cWE',
     expires_in: 3600, expires_at: expires, refresh_token: 'geocoleta-refresh-local', token_type: 'bearer' }
 }
@@ -31,6 +31,9 @@ test('retoma envio de uma coleta autenticada, preserva foto e isola duas contas'
       return reply(session(email.startsWith('aluno') ? student : another, email))
     }
     if (path === '/auth/v1/logout') return reply(null, 204)
+    if (path === '/auth/v1/user' && request.method() === 'PUT') {
+      return reply(session(student, 'aluno@example.test', request.postDataJSON().data.full_name).user)
+    }
     if (path.endsWith('/tb_perfil_usuario')) return reply([{ role: 'aluno' }])
     if (path.endsWith('/gc_stage')) {
       const { p_id, p_actor, p_mutation, p_payload } = request.postDataJSON()
@@ -67,7 +70,10 @@ test('retoma envio de uma coleta autenticada, preserva foto e isola duas contas'
   await page.goto('./')
   await signIn('aluno@example.test')
   await page.getByRole('navigation').getByRole('link', { name: 'Configurações' }).click()
-  await expect(page.getByText('aluno@example.test')).toBeVisible()
+  await expect(page.getByText('aluno@example.test')).toHaveCount(0)
+  await page.getByLabel('Nome completo').fill('Aluno Sobrenome')
+  await page.getByRole('button', { name: 'Salvar nome' }).click()
+  await expect(page.getByText('Nome salvo.')).toBeVisible()
   await expect(page.getByLabel('Disponibilizar coordenadas fictícias')).toHaveCount(0)
   await context.grantPermissions(['geolocation'])
   await context.setGeolocation({ latitude: -3.74, longitude: -38.52, accuracy: 9 })
@@ -77,7 +83,7 @@ test('retoma envio de uma coleta autenticada, preserva foto e isola duas contas'
   await context.setOffline(true)
   await page.getByLabel('Consentimento').selectOption('Sim')
   await page.getByLabel('Nome do entrevistado').fill('Pessoa fictícia')
-  await page.getByLabel('Entrevistador').fill('Aluno fictício')
+  await expect(page.getByLabel('Entrevistador')).toHaveCount(0)
   await page.getByRole('button', { name: 'Capturar posição', exact: true }).click()
   await expect(page.getByText(/Posição salva/)).toBeVisible()
   for (let step = 2; step <= 7; step++) {
@@ -100,7 +106,9 @@ test('retoma envio de uma coleta autenticada, preserva foto e isola duas contas'
   await expect(page.getByRole('heading', { name: 'Fila vazia' })).toBeVisible()
   expect([staged, uploads, versions.size, finished]).toEqual([2, 2, 1, true])
   const [id, stored] = [...versions][0]
-  expect(stored.payload).toMatchObject({ values: { interviewId: id }, reading: { method: 'gps', latitude: -3.74, longitude: -38.52 } })
+  expect(stored.owner).toBe(student)
+  expect(stored.payload).toMatchObject({ values: { interviewId: id, collector: 'Aluno Sobrenome' }, reading: { method: 'gps', latitude: -3.74, longitude: -38.52 } })
+  expect(JSON.stringify(stored.payload)).not.toContain('aluno@example.test')
 
   await page.getByRole('navigation').getByRole('link', { name: 'Configurações' }).click()
   await page.getByRole('button', { name: 'Sair da conta' }).click()
@@ -215,7 +223,8 @@ test('cadastro exige o código e entra direto com a sessão retornada pelo Supab
       const { email, data } = request.postDataJSON()
       const code = data.geocoleta_signup_code
       submitted.push(code)
-      return code === correct ? reply(session(student, email)) :
+      expect(data.full_name).toBe('Aluno Sobrenome')
+      return code === correct ? reply(session(student, email, data.full_name)) :
         reply({ msg: 'Código de cadastro inválido ou expirado.', code: 'hook_rejected' }, 400)
     }
     if (path.endsWith('/tb_perfil_usuario')) return reply([{ role: 'aluno' }])
@@ -224,6 +233,7 @@ test('cadastro exige o código e entra direto com a sessão retornada pelo Supab
   await page.goto('./')
   await page.getByRole('link', { name: 'Entrar', exact: true }).click()
   await page.getByRole('button', { name: 'Criar conta', exact: true }).click()
+  await page.getByLabel('Nome completo').fill('Aluno Sobrenome')
   await page.getByLabel('E-mail').fill('aluno@example.test')
   await page.getByLabel('Senha').fill('somente-teste')
   const submit = page.getByRole('button', { name: 'Criar conta de aluno' })

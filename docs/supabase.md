@@ -19,6 +19,7 @@ Como alternativa em um projeto novo, execute uma vez o conteúdo de cada arquivo
 | [202612010003_categorias.sql](../supabase/migrations/202612010003_categorias.sql) | Cinco categorias iniciais e respectivos campos. |
 | [202612010004_campanhas.sql](../supabase/migrations/202612010004_campanhas.sql) | Edição, arquivamento, reativação e exclusão de campanhas pelo professor responsável. |
 | [202612010005_codigo_cadastro.sql](../supabase/migrations/202612010005_codigo_cadastro.sql) | Códigos de cadastro de 24 horas e validação de novas contas no Supabase Auth. |
+| [202612050006_nome_dos_coletores.sql](../supabase/migrations/202612050006_nome_dos_coletores.sql) | Consulta autorizada dos nomes atuais de quem entregou coletas na campanha. |
 
 ## Auth e Storage
 
@@ -48,6 +49,8 @@ where id = 'UUID_DA_CONTA'::uuid;
 ```
 
 O professor cria a campanha em **Área do professor**. Para treinamento, compartilhe o código que aparece na campanha. Cada aluno aceita o código em **Configurações → Campanhas**. A tolerância da campanha é vinculada à entrega e validada pelo servidor. Um aluno membro consulta apenas suas coletas. A consulta às entregas da turma fica com o professor responsável.
+
+O GeoColeta vincula a entrega ao UUID da conta e usa o nome completo informado no cadastro ou em **Configurações**. O e-mail é tratado pelo Supabase Auth e fica fora da identificação das entregas. A sexta migration permite ao professor ver o nome atual do aluno também nas entregas anteriores.
 
 Em um projeto que já executou as três primeiras migrations, execute apenas a quarta para ativar a edição de campanhas. Selecione a campanha na Área do professor para editar, arquivar, reativar ou excluir. Mudanças de tolerância valem para novas coletas. Coletas e rascunhos anteriores conservam a tolerância autorizada quando foram preparados. O arquivamento fecha novos convites e coletas, preserva os envios anteriores e mantém as entregas disponíveis. A finalidade e a exclusão definitiva ficam disponíveis para campanhas sem participantes ou coletas.
 

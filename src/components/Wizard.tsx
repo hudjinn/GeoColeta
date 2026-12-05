@@ -12,13 +12,13 @@ import { FieldMap } from './FieldMap'
 import { LotResult, Vertices } from './LotResult'
 import { Photos } from './Photos'
 
-export type Workspace = { owner: string; online: boolean; tolerance: number; campaigns: Campaign[]; categories: Category[]; squares: Square[]; role: 'aluno' | 'professor'; refresh: () => Promise<void> }
+export type Workspace = { owner: string; fullName?: string; online: boolean; tolerance: number; campaigns: Campaign[]; categories: Category[]; squares: Square[]; role: 'aluno' | 'professor'; refresh: () => Promise<void> }
 // Mantém as chaves de etapa usadas por rascunhos salvos em versões anteriores.
 const lotSteps = [{ key: 0, label: 'Sobre o lote' }, { key: 1, label: 'Marcar os cantos' }, { key: 3, label: 'Revisar o lote' }]
 const infraSteps = [{ key: 0, label: 'O que você encontrou?' }, { key: 1, label: 'Posição e foto' }]
 const interviewSteps = ['Apresentação e posição', 'Família e serviços', 'Estudo e trabalho', 'Produção e dívidas', 'Cultura e participação', 'Bem-estar e serviços', 'Observações e foto']
 const mainInterviewFields = [
-  ['respondent', 'collector', 'community'], ['people', 'water', 'internet'],
+  ['respondent', 'community'], ['people', 'water', 'internet'],
   ['schoolYears', 'youth', 'dropout', 'dropReason'], ['land', 'tools', 'debt', 'debtImpact'],
   ['culture', 'frequency', 'traditionLost', 'lostName'], ['food', 'policyArrives', 'policyMissing'],
   ['problems', 'strengths', 'priorities'],
@@ -154,7 +154,7 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
         <option value="">Coleta individual</option>{campaigns.filter(c => !c.archived_at || c.id === record.campaignId).map(c =>
           <option key={c.id} value={c.id}>{c.name}{c.archived_at ? ' · Arquivada' : c.training ? '' : ' · Real'}</option>)}
       </select></label>}
-      {kind === 'lote' && step === 0 && <FormFields fields={lotFields} main={['collector', 'municipality', 'district', 'use']} values={values} onChange={field} />}
+      {kind === 'lote' && step === 0 && <FormFields fields={lotFields} main={['municipality', 'district', 'use']} values={values} onChange={field} />}
       {kind === 'lote' && step === 1 && <>
         {captureSection(true)}
         <p role="status">{vertices.length} {vertices.length === 1 ? 'canto marcado' : 'cantos marcados'}. Marque pelo menos 3 para fechar o lote.</p>
@@ -190,7 +190,7 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
           const value = e.target.value
           save(c => ({ values: { ...c.values, category: value }, extra: {} }))
         }}><option value="">Selecione</option>{categories.map(c => <option key={c.id} value={c.id}>{c.label}</option>)}</select></label>
-        <FormFields fields={infraFields} main={['collector', 'conservation']} values={values} onChange={field} />
+        <FormFields fields={infraFields} main={['conservation']} values={values} onChange={field} />
         {category && <details className="form-detail" key={category.id}><summary>Detalhes de {category.label.toLocaleLowerCase('pt-BR')}</summary>
           <FieldList fields={category.fields} values={extra} onChange={(k, v) => save(current => {
             const extra = { ...current.extra, [k]: v }

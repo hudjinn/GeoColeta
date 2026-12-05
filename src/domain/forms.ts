@@ -14,7 +14,6 @@ const condition = select('conservation', 'Estado de conservação', conservation
 const material = select('material', 'Material', ['Madeira', 'Concreto', 'Metal', 'Plástico', 'Outro'])
 
 export const lotFields = [
-  field('collector', 'Seu nome', 'text', true),
   field('municipality', 'Município', 'text', true), ...text([['district', 'Bairro ou comunidade'], ['street', 'Logradouro'], ['number', 'Número']]),
   field('date', 'Data do levantamento', 'date', true),
   select('use', 'Uso predominante', ['Residencial', 'Comercial', 'Institucional', 'Industrial', 'Misto', 'Terreno vazio', 'Outro']),
@@ -22,7 +21,6 @@ export const lotFields = [
   field('notes', 'Observações', 'textarea'),
 ]
 export const infraFields = [
-  field('collector', 'Seu nome', 'text', true),
   field('date', 'Data e horário', 'datetime-local', true), condition, field('notes', 'Observações', 'textarea'),
 ]
 export const squareFields = [
@@ -60,7 +58,7 @@ export const interview = [
     field('date', 'Data', 'date', true),
     field('respondent', 'Nome do entrevistado', 'text', true),
     ...text([['community', 'Comunidade/bairro'], ['municipality', 'Município'], ['territory', 'Território']]),
-    field('collector', 'Entrevistador', 'text', true), select('consent', 'Consentimento', binary, true),
+    select('consent', 'Consentimento', binary, true),
   ] },
   { code: 'PSEI', title: 'Perfil socioeconômico e infraestrutura', fields: [
     { ...field('income', 'Renda mensal familiar em reais', 'number'), step: '0.01' }, field('people', 'Número de pessoas por família', 'number'),

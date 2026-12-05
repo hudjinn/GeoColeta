@@ -5,6 +5,7 @@ import { discardCollection, editCollection } from '../data/db'
 import { reloadConflict } from '../data/sync'
 import { downloadExport, recordName, type ExportFormat } from '../domain/export'
 import { conservation, infraFields, interview, lotFields, quality, validateCollection, yes } from '../domain/forms'
+import { collectorName } from '../domain/people'
 import { modules, statuses, type Collection, type Kind, type Status } from '../domain/types'
 import { CoordinateDetails } from './Capture'
 import { FieldMap, type MapItem } from './FieldMap'
@@ -24,7 +25,12 @@ export function ExportControls({ records, workspace }: { records: Collection[]; 
     </div>
     <button className="button primary" type="button" disabled={busy} onClick={async () => {
       setNotice(''); setBusy(true)
-      try { await downloadExport(type, records, workspace.categories, lots); setNotice('Arquivo gerado.') }
+      try {
+        const exported = records.map(record => record.owner === workspace.owner && workspace.fullName
+          ? { ...record, collectorName: workspace.fullName } : record)
+        await downloadExport(type, exported, workspace.categories, lots)
+        setNotice('Arquivo gerado.')
+      }
       catch (e) { setNotice((e as Error).message) }
       finally { setBusy(false) }
     }}>Baixar arquivo</button>
@@ -37,6 +43,7 @@ export function Details({ record, workspace, own = false }: { record: Collection
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState<'delete' | 'conflict'>()
   const category = workspace.categories.find(c => c.id === record.values.category)
+  const author = collectorName(record, record.owner === workspace.owner ? workspace.fullName : undefined)
   const attributes = record.kind === 'lote' ? lotFields : record.kind === 'infra' ? infraFields : interview.flatMap(s => s.fields)
   const rows = attributes.filter(f => (!f.when || record.values[f.when] === yes) && record.values[f.key] !== undefined)
   const update = async (action: () => Promise<unknown>) => {
@@ -47,7 +54,9 @@ export function Details({ record, workspace, own = false }: { record: Collection
     <div className="section-heading"><div><h2>{recordName(record)}</h2><p className="muted">{modules[record.kind].title} · {new Date(record.updatedAt).toLocaleString('pt-BR')}</p></div><span className={'chip status-' + record.status}>{statuses[record.status]}</span></div>
     {record.kind === 'diagnostico' && <p className="notice neutral">{record.fictitious ? 'Entrevista didática com dados fictícios' : 'Entrevista real autorizada'}</p>}
     {record.square && <p><strong>{record.square.name}</strong> · {record.square.district}, {record.square.municipality} · {category?.label}</p>}
-    <dl className="attributes">{rows.map(f => <div key={f.key}><dt>{f.label}</dt><dd>{String(record.values[f.key])}</dd></div>)}
+    <dl className="attributes">
+      {author && <div><dt>Responsável pela coleta</dt><dd>{author}</dd></div>}
+      {rows.map(f => <div key={f.key}><dt>{f.label}</dt><dd>{String(record.values[f.key])}</dd></div>)}
       {category?.fields.filter(f => record.extra[f.key] !== undefined).map(f => <div key={f.key}><dt>{f.label}</dt><dd>{String(record.extra[f.key])}</dd></div>)}</dl>
     {record.kind === 'lote' && record.geometry ? <LotResult record={record} online={workspace.online} /> : <Quality record={record} />}
     {record.reading && <CoordinateDetails reading={record.reading} />}
@@ -117,7 +126,9 @@ export function CollectionMap({ records, workspace, initialId = '', teacher = fa
       {!workspace.online && <small>Mapa-base indisponível offline. As geometrias salvas continuam visíveis.</small>}
       <ul className="legend">{workspace.categories.map(c => <li key={c.id}><i style={{ background: c.color }} />{c.label}</li>)}</ul>
       {visible.length > 0 && <label>Coleta no mapa<select value={selection.length === 1 && visible.some(r => r.id === selection[0]) ? selection[0] : ''} onChange={e => select(e.target.value ? [e.target.value] : [])}>
-        <option value="">Selecione uma coleta</option>{visible.map(r => <option key={r.id} value={r.id}>{recordName(r)}</option>)}
+        <option value="">Selecione uma coleta</option>{visible.map(r => <option key={r.id} value={r.id}>
+          {[recordName(r), teacher ? collectorName(r) : null].filter(Boolean).join(' · ')}
+        </option>)}
       </select></label>}
     </div>
     {visible.filter(r => selection.includes(r.id)).map(r => <Details key={r.id} record={r} workspace={workspace} own={!teacher && r.owner === workspace.owner} />)}

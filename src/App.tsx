@@ -8,6 +8,7 @@ import { authKey, supabase } from './data/client'
 import { db, ownerCollections } from './data/db'
 import { loadReference, loadRemote, synchronize } from './data/sync'
 import { categories } from './domain/forms'
+import { fullName } from './domain/people'
 import { demoOwner, initialCollection, tolerances, type Kind } from './domain/types'
 import { Home } from './components/Home'
 import { CollectionMap, Records } from './components/Records'
@@ -15,7 +16,7 @@ import { Access, Settings, SyncView, Teacher } from './components/Settings'
 import { WizardRoute, type Workspace } from './components/Wizard'
 
 type InstallPrompt = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> }
-type Identity = { id: string; email?: string }
+type Identity = { id: string; fullName?: string }
 const marker = 'geocoleta-local-session'
 const tabs = [
   { path: '/', label: 'Início', icon: House }, { path: '/coletas', label: 'Minhas coletas', icon: ClipboardList },
@@ -29,7 +30,8 @@ function cachedIdentity(): Identity | null {
   try {
     const confirmed = JSON.parse(stored(marker) || 'null') as Identity | null
     const session = JSON.parse(stored(authKey) || 'null')
-    return confirmed && confirmed.id === session?.user?.id ? confirmed : null
+    return confirmed && confirmed.id === session?.user?.id
+      ? { id: confirmed.id, fullName: fullName(session.user.user_metadata?.full_name) ?? fullName(confirmed.fullName) } : null
   } catch { return null }
 }
 
@@ -74,7 +76,7 @@ export default function App() {
     const client = supabase
     const accept = (user?: User, permitCached = false) => {
       if (user) {
-        const identity = { id: user.id, email: user.email }
+        const identity = { id: user.id, fullName: fullName(user.user_metadata?.full_name) }
         persist(marker, JSON.stringify(identity)); setAccount(identity)
       } else if (permitCached) setAccount(cachedIdentity())
       else { localStorage.removeItem(marker); setAccount(null) }
@@ -138,7 +140,7 @@ export default function App() {
     {update && <div className="app-message notice neutral" role="status">Uma atualização está disponível.<button className="button" onClick={update}>Atualizar aplicativo</button></div>}
     {offlineReady && <div className="app-message notice good" role="status">Aplicativo pronto para abrir offline.<button className="button" onClick={() => setOfflineReady(false)}>Fechar</button></div>}
     <main className="app-main">
-      {owner ? <WorkspaceApp key={owner} owner={owner} online={online} localDemo={demo} identity={account?.email || 'Prática sem conta'}
+      {owner ? <WorkspaceApp key={owner} owner={owner} online={online} localDemo={demo} fullName={account?.fullName}
         theme={theme} setTheme={setTheme} leave={() => void leave()} install={install ? () => { void install.prompt().then(() => install.userChoice).finally(() => setInstall(undefined)) } : undefined} /> :
         <Routes>
           <Route path="/" element={<Home onStart={() => navigate('/acesso')} active={false} online={online} pending={0} demo={false} />} />
@@ -152,8 +154,8 @@ export default function App() {
   </>
 }
 
-function WorkspaceApp({ owner, online, localDemo, identity, theme, setTheme, leave, install }: {
-  owner: string; online: boolean; localDemo: boolean; identity: string; theme: string; setTheme: (theme: string) => void; leave: () => void; install?: () => void
+function WorkspaceApp({ owner, online, localDemo, fullName, theme, setTheme, leave, install }: {
+  owner: string; online: boolean; localDemo: boolean; fullName?: string; theme: string; setTheme: (theme: string) => void; leave: () => void; install?: () => void
 }) {
   const records = useLiveQuery(() => ownerCollections(owner), [owner], [])
   const reference = useLiveQuery(() => db.references.get(owner), [owner])
@@ -195,7 +197,7 @@ function WorkspaceApp({ owner, online, localDemo, identity, theme, setTheme, lea
     void sync().catch(() => { if (active.current) setError('Não foi possível consultar a fila de sincronização.') })
   }, [count, localDemo, online, sync])
 
-  const workspace: Workspace = { owner, online, tolerance: prefs.tolerance,
+  const workspace: Workspace = { owner, fullName, online, tolerance: prefs.tolerance,
     campaigns: reference?.campaigns ?? [], categories: reference?.categories.length ? reference.categories : categories,
     squares: reference?.squares ?? [], role: reference?.role ?? 'aluno', refresh }
   async function start(kind: Kind) {
@@ -213,7 +215,10 @@ function WorkspaceApp({ owner, online, localDemo, identity, theme, setTheme, lea
     {localDemo && <div className="demo-banner"><FlaskConical size={17} /> Prática local · coletas neste dispositivo <NavLink to="/configuracoes">Configurações</NavLink></div>}
     {workspace.role === 'professor' && <NavLink className="teacher-link" to="/professor"><ShieldCheck size={18} /> Área do professor</NavLink>}
     <Routes>
-      <Route path="/" element={<Home onStart={kind => void start(kind)} active online={online} pending={pending} demo={localDemo} />} />
+      <Route path="/" element={<div className="stack">
+        {!localDemo && !fullName && <p className="notice neutral">Para o professor identificar suas entregas, informe seu nome completo em <NavLink to="/configuracoes">Configurações</NavLink>.</p>}
+        <Home onStart={kind => void start(kind)} active online={online} pending={pending} demo={localDemo} />
+      </div>} />
       <Route path="/acesso" element={<Navigate to="/" replace />} />
       <Route path="/editar/:id" element={<WizardRoute workspace={workspace} />} />
       <Route path="/coletas" element={<Records records={records} workspace={workspace} />} />
@@ -221,7 +226,7 @@ function WorkspaceApp({ owner, online, localDemo, identity, theme, setTheme, lea
       <Route path="/sincronizacao" element={<SyncView records={records} workspace={workspace} localDemo={localDemo} onSync={() => sync(true)} />} />
       <Route path="/configuracoes" element={<Settings workspace={workspace} theme={theme} onTheme={setTheme}
         onTolerance={tolerance => setPrefs(p => ({ ...p, tolerance }))} onLogout={leave}
-        localDemo={localDemo} identity={identity} install={install} />} />
+        localDemo={localDemo} install={install} />} />
       <Route path="/professor" element={<Teacher workspace={workspace} />} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
