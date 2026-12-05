@@ -25,7 +25,7 @@ Copie [`.env.example`](.env.example) para `.env.local` e preencha `VITE_SUPABASE
 | Área | Fluxo |
 | --- | --- |
 | Cadastro de lotes | Três etapas para descrever o lote, marcar os cantos e revisar área, perímetro e fotos. |
-| Inventário de praças | Duas etapas para identificar o elemento e registrar posição e foto. Atributos por categoria ficam disponíveis em detalhes. |
+| Inventário de praças | Abas para cadastrar a praça e coletar vários elementos em sequência. Cada elemento recebe sua própria posição, foto e atributos. |
 | Diagnóstico territorial | Sete etapas curtas com consentimento, salvamento automático e perguntas complementares recolhidas. Os dados da entrevista didática são simulados, e a posição é capturada no local. |
 | Captura | Leitura única e acompanhamento do dispositivo, horário, altitude e incerteza quando disponíveis, observações, histórico, círculo de incerteza, cinco leituras e dispersão experimental. |
 | Minhas coletas | Consulta, edição e exclusão de registros próprios, filtros, mapa, qualidade e exportação CSV, XLSX ou GeoJSON. Polígonos e vértices têm saídas independentes. |
@@ -78,7 +78,7 @@ A suíte SQL aplica as migrations em PostgreSQL/PostGIS via PGlite. O ambiente d
 
 - Para abrir offline, carregue o build de produção e entre com sua conta ao menos uma vez enquanto conectado. O IndexedDB está sujeito a cotas, remoção pelo navegador e limpeza do dispositivo. A sincronização em segundo plano depende de o aplicativo estar aberto.
 - O fundo do mapa usa o mosaico Sentinel-2 de 2025 da EOX, com cerca de 10 m por pixel. Os mapas conservam pontos e polígonos offline em uma grade local. Entrevistas reais usam essa grade para evitar requisições de imagens na área entrevistada. [EOX::Maps](https://maps.eox.at/) · [Resolução das bandas Sentinel-2](https://documentation.dataspace.copernicus.eu/APIs/SentinelHub/UserGuides/Sentinel2BandsComposites.html)
-- A captura depende de HTTPS ou localhost, permissões e capacidade do dispositivo. As estimativas horizontais e verticais vêm da API Web. As tolerâncias de 5, 10, 15 e 20 m pertencem à atividade didática. Altitude, incerteza vertical e posição podem estar ausentes. A média de cinco leituras é experimental. [Geolocation API](https://www.w3.org/TR/geolocation/)
+- A captura depende de HTTPS ou localhost, permissões e capacidade do dispositivo. As estimativas horizontais e verticais vêm da API Web. As tolerâncias de 5, 10, 15, 20, 50 e 100 m pertencem à atividade didática. Altitude, incerteza vertical e posição podem estar ausentes. A média de cinco leituras é experimental. [Geolocation API](https://www.w3.org/TR/geolocation/)
 - O diagnóstico foi conferido com a planilha Modelo 1. O XLSX preserva as sete abas temáticas, a ordem das colunas, a posição dos cabeçalhos e a nota sobre BPC. Os metadados do aplicativo seguem após as colunas originais. A aba de capa pertence ao material de referência.
 - O painel do professor consulta somente os registros recebidos pelo servidor nas campanhas autorizadas. Rascunhos locais e polígonos rejeitados na validação de envio permanecem no dispositivo do aluno. Entregas com fotos pendentes aparecem como envios incompletos.
 - A publicação externa e a homologação com serviços e dispositivos reais dependem de um repositório GitHub, um projeto Supabase e acesso aos dispositivos de teste.

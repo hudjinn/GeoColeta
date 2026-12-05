@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
-import { Link, useNavigate, useParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { CircleCheck, Undo2 } from 'lucide-react'
-import { completeCollection, db, discardDraft, patchCollection } from '../data/db'
+import { completeCollection, db, discardDraft, patchCollection, saveSquareForDraft } from '../data/db'
 import { infraFields, interview, lotFields, squareFields, validateCollection, validateIdentification, yes } from '../domain/forms'
 import { polygon, utm, xy } from '../domain/spatial'
 import { modules, type Campaign, type Category, type Collection, type Field, type Reading, type Square, type Values } from '../domain/types'
@@ -15,7 +15,7 @@ import { Photos } from './Photos'
 export type Workspace = { owner: string; fullName?: string; online: boolean; tolerance: number; campaigns: Campaign[]; categories: Category[]; squares: Square[]; role: 'aluno' | 'professor'; refresh: () => Promise<void> }
 // Mantém as chaves de etapa usadas por rascunhos salvos em versões anteriores.
 const lotSteps = [{ key: 0, label: 'Sobre o lote' }, { key: 1, label: 'Marcar os cantos' }, { key: 3, label: 'Revisar o lote' }]
-const infraSteps = [{ key: 0, label: 'O que você encontrou?' }, { key: 1, label: 'Posição e foto' }]
+const infraSteps = [{ key: 0, label: 'Coletar elementos' }]
 const interviewSteps = ['Apresentação e posição', 'Família e serviços', 'Estudo e trabalho', 'Produção e dívidas', 'Cultura e participação', 'Bem-estar e serviços', 'Observações e foto']
 const mainInterviewFields = [
   ['respondent', 'community'], ['people', 'water', 'internet'],
@@ -51,20 +51,32 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
   const { campaigns, categories, online } = workspace
   const [error, setError] = useState('')
   const [recapture, setRecapture] = useState<number>()
-  const [squareDraft, setSquareDraft] = useState<Values>()
+  const [squareDraft, setSquareDraft] = useState<Values>({})
+  const [squareTab, setSquareTab] = useState<'cadastro' | 'elementos'>('elementos')
+  const [savingSquare, setSavingSquare] = useState(false)
   const [showDiscard, setShowDiscard] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [savingPhotos, setSavingPhotos] = useState(false)
   const navigate = useNavigate()
-  const otherCollections = useLiveQuery(() => db.collections.where('owner').equals(owner).toArray(), [owner], [])
-  const squares = [...new Map([...workspace.squares, ...otherCollections.flatMap(c => c.square ? [c.square] : [])].map(s => [s.id, s])).values()]
+  const location = useLocation()
+  const localSquares = useLiveQuery(async () => {
+    if (kind !== 'infra') return []
+    const [catalog, drafts] = await Promise.all([
+      db.squares.where('owner').equals(owner).toArray(),
+      db.collections.where('owner').equals(owner).toArray(),
+    ])
+    const saved = catalog.map(({ id, name, municipality, district }) => ({ id, name, municipality, district }))
+    return [...saved, ...drafts.flatMap(c => !c.deleted && c.square ? [c.square] : [])]
+  }, [owner, kind], [])
+  const squares = [...new Map([...workspace.squares, ...localSquares, ...(record.square ? [record.square] : [])].map(s => [s.id, s])).values()]
   const category = categories.find(c => c.id === values.category)
   const steps = kind === 'lote' ? lotSteps : kind === 'infra' ? infraSteps : interviewSteps.map((label, key) => ({ key, label }))
-  const step = record.step === 2 && kind !== 'diagnostico' ? 1 : record.step
+  const step = kind === 'infra' ? 0 : kind === 'lote' && record.step === 2 ? 1 : record.step
   const stage = steps.findIndex(s => s.key === step)
   const next = steps[stage + 1]
   useEffect(() => { window.scrollTo(0, 0) }, [step])
   const activeCampaign = campaigns.find(c => c.id === record.campaignId)
+  const canContinue = kind === 'infra' && record.revision === 0 && !activeCampaign?.archived_at
   const access = activeCampaign?.training === false ? allowedReal(activeCampaign) && !record.fictitious : record.fictitious
   const consented = kind !== 'diagnostico' || access && values.consent === yes
   const patch = (change: Parameters<typeof patchCollection>[2]) => patchCollection(owner, id, change)
@@ -116,17 +128,23 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
       ...(current.kind === 'diagnostico' && !current.fictitious && !allowedReal(selected) ?
         { fictitious: true, values: interviewIdentification(current.values), reading: undefined, geometry: undefined, history: [], photos: [], step: 0 } : {}) }))
   }
-  function addSquare() {
-    if (!squareDraft) return
+  async function addSquare() {
+    if (savingSquare) return
     const square: Square = { id: crypto.randomUUID(), name: String(squareDraft.name ?? '').trim(),
       municipality: String(squareDraft.municipality ?? '').trim(), district: String(squareDraft.district ?? '').trim() }
     if (!square.name || !square.municipality || !square.district) { setError('Preencha nome, município e bairro da praça.'); return }
-    save({ square }); setSquareDraft(undefined); setError('')
+    setSavingSquare(true); setError('')
+    try {
+      await saveSquareForDraft(owner, id, square)
+      setSquareDraft({})
+      setSquareTab('elementos')
+    } catch (e) { setError((e as Error).message) }
+    finally { setSavingSquare(false) }
   }
-  async function complete() {
+  async function complete(continueCollecting = false) {
     setSubmitting(true); setError('')
     try {
-      await completeCollection(owner, id, c => {
+      const nextId = await completeCollection(owner, id, c => {
         const selected = campaigns.find(campaign => campaign.id === c.campaignId)
         if (selected?.archived_at && c.revision === 0 && Date.parse(c.createdAt) >= Date.parse(selected.archived_at)) {
           throw new Error('Esta campanha foi arquivada antes do início da coleta. Escolha outra campanha.')
@@ -134,8 +152,9 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
         if (selected?.training === false && (!allowedReal(selected) || c.fictitious)) throw new Error('A campanha real exige autorização institucional e dados de campo.')
         if (kind === 'diagnostico' && !c.fictitious && !allowedReal(selected)) throw new Error('Campanha real sem autorização institucional.')
         validateCollection(c)
-      })
-      navigate('/coletas')
+      }, continueCollecting && canContinue ? activeCampaign?.tolerance ?? workspace.tolerance : undefined)
+      if (nextId) navigate('/editar/' + nextId, { replace: true, state: { elementSaved: true } })
+      else navigate('/coletas')
     } catch (e) { setError((e as Error).message); setSubmitting(false) }
   }
   const captureSection = (manual = false) => <Capture key={'capture-' + (recapture ?? 'next')} tolerance={tolerance} online={online && (kind !== 'diagnostico' || record.fictitious)}
@@ -147,9 +166,21 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
   const photos = <Photos photos={record.photos} onBusy={setSavingPhotos} onChange={update => patch(r => ({ photos: update(r.photos) }))} />
   return <div className="stack wizard">
     <div className="page-heading"><div><Link to="/coletas" className="muted">Minhas coletas</Link><h1>{modules[kind].title}</h1></div><span className="chip"><CircleCheck size={16} /> Rascunho local</span></div>
-    <section className="panel stack">
-      <div className="section-heading"><h2>{steps[stage].label}</h2><span className="muted">Etapa {stage + 1} de {steps.length}</span></div>
-      <progress className="form-progress" aria-label="Progresso do formulário" value={stage + 1} max={steps.length} />
+    {kind === 'infra' && <div className="actions" role="group" aria-label="Modo de inventário">
+      <button type="button" className={'button' + (squareTab === 'cadastro' ? ' primary' : '')} aria-pressed={squareTab === 'cadastro'}
+        disabled={savingSquare || savingPhotos || submitting} onClick={() => { setError(''); setSquareTab('cadastro') }}>Cadastrar praça</button>
+      <button type="button" className={'button' + (squareTab === 'elementos' ? ' primary' : '')} aria-pressed={squareTab === 'elementos'}
+        disabled={savingSquare || submitting} onClick={() => { setError(''); setSquareTab('elementos') }}>Coletar elementos</button>
+    </div>}
+    {kind === 'infra' && squareTab === 'cadastro' ? <form className="panel stack" onSubmit={e => { e.preventDefault(); void addSquare() }}>
+      <h2>Cadastro de praça</h2>
+      <FieldList fields={squareFields} values={squareDraft} onChange={(k, v) => setSquareDraft(previous => ({ ...previous, [k]: v }))} />
+      {error && <p className="notice bad" role="alert">{error}</p>}
+      <button className="button primary" disabled={savingSquare}>Salvar praça</button>
+    </form> : <section className="panel stack">
+      <div className="section-heading"><h2>{steps[stage].label}</h2>{kind !== 'infra' && <span className="muted">Etapa {stage + 1} de {steps.length}</span>}</div>
+      {kind !== 'infra' && <progress className="form-progress" aria-label="Progresso do formulário" value={stage + 1} max={steps.length} />}
+      {kind === 'infra' && location.state?.elementSaved && <p className="notice good" role="status">Elemento salvo. Registre o próximo na mesma praça.</p>}
       {step === 0 && campaigns.length > 0 && <label>Campanha<select value={record.campaignId ?? ''} onChange={e => selectCampaign(e.target.value)}>
         <option value="">Coleta individual</option>{campaigns.filter(c => !c.archived_at || c.id === record.campaignId).map(c =>
           <option key={c.id} value={c.id}>{c.name}{c.archived_at ? ' · Arquivada' : c.training ? '' : ' · Real'}</option>)}
@@ -172,20 +203,12 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
         </details>}
       </>}
       {kind === 'lote' && step === 3 && <><LotResult record={record} online={online} compact />{photos}</>}
-      {kind === 'infra' && step === 0 && <>
-        <div className="field-grid">
-          {squares.length > 0 && <label>Praça *<select value={record.square?.id ?? ''} onChange={e => {
-            const value = e.target.value
-            setSquareDraft(undefined); save({ square: squares.find(s => s.id === value) })
-          }}><option value="">Selecione</option>
-            {squares.map(s => <option key={s.id} value={s.id}>{s.name} · {s.municipality}</option>)}</select></label>}
-          {!squareDraft && <button className="button align-end" type="button" onClick={() => setSquareDraft({})}>Cadastrar praça</button>}
-        </div>
-        {squareDraft && <div className="panel inner stack">
-          <FieldList fields={squareFields} values={squareDraft} onChange={(k, v) => setSquareDraft(previous => ({ ...previous, [k]: v }))} />
-          <div className="actions"><button className="button" type="button" onClick={addSquare}>Salvar praça</button><button className="button" type="button" onClick={() => setSquareDraft(undefined)}>Cancelar</button></div>
-        </div>}
-        {record.square && <small>{record.square.name} · {record.square.district}, {record.square.municipality}</small>}
+      {kind === 'infra' && <>
+        {squares.length > 0 ? <label>Praça *<select value={record.square?.id ?? ''} onChange={e => {
+          save({ square: squares.find(s => s.id === e.target.value) })
+        }}><option value="">Selecione</option>
+          {squares.map(s => <option key={s.id} value={s.id}>{s.name} · {s.district}, {s.municipality}</option>)}</select></label> :
+          <p className="muted">Abra a aba Cadastrar praça para começar.</p>}
         <label>Tipo de infraestrutura *<select value={values.category ?? ''} onChange={e => {
           const value = e.target.value
           save(c => ({ values: { ...c.values, category: value }, extra: {} }))
@@ -199,8 +222,8 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
           })} />
           {category.code === 'rampa' && <p className="notice neutral">Registre a condição observada. A avaliação técnica de acessibilidade depende de medições específicas.</p>}
         </details>}
+        {captureSection()}{photos}
       </>}
-      {kind === 'infra' && step === 1 && <>{captureSection()}{photos}</>}
       {kind === 'diagnostico' && <>
         {step === 0 && <>
           <p className="notice neutral">{activeCampaign?.training === false ? activeCampaign.real_authorized ? 'Confirme a entrevista real e registre o consentimento antes da coleta.' : 'Campanha real aguardando liberação institucional.' : 'Entrevista didática. Utilize nomes e informações fictícias.'}</p>
@@ -219,10 +242,13 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
       {error && <p className="notice bad" role="alert">{error}</p>}
       <div className="wizard-footer actions">
         {stage > 0 && <button className="button" type="button" onClick={() => void nextStep(steps[stage - 1].key)} disabled={savingPhotos}>Voltar</button>}
-        {next ? <button className="button primary" type="button" onClick={() => void nextStep(next.key)}>{kind === 'lote' && step === 1 ? 'Fechar o lote' : 'Continuar'}</button> :
+        {canContinue ? <>
+          <button className="button" type="button" disabled={submitting || savingPhotos} onClick={() => void complete()}>Salvar e encerrar</button>
+          <button className="button primary" type="button" disabled={submitting || savingPhotos} onClick={() => void complete(true)}>Salvar e coletar próximo</button>
+        </> : next ? <button className="button primary" type="button" onClick={() => void nextStep(next.key)}>{kind === 'lote' && step === 1 ? 'Fechar o lote' : 'Continuar'}</button> :
           <button className="button primary" type="button" disabled={submitting || savingPhotos} onClick={() => void complete()}><CircleCheck size={18} /> Concluir coleta</button>}
       </div>
-    </section>
+    </section>}
     <button className="button danger" type="button" disabled={savingPhotos} onClick={() => setShowDiscard(true)}>Descartar rascunho</button>
     {showDiscard && <div className="panel stack" role="alertdialog" aria-label="Descartar rascunho">
       <p>{record.revision ? 'Descartar as alterações e restaurar a última versão sincronizada?' : 'Descartar este rascunho e suas fotografias?'}</p><div className="actions">

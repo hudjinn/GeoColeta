@@ -32,13 +32,15 @@ export const statuses: Record<Status, string> = {
   draft: 'Rascunho', pending: 'Aguardando sincronização', syncing: 'Sincronizando', synced: 'Sincronizado',
   error: 'Erro na sincronização', conflict: 'Conflito',
 }
-export const tolerances = [5, 10, 15, 20]
+export const tolerances = [5, 10, 15, 20, 50, 100]
 export const demoOwner = 'demo-local'
 export const initialCollection = (owner: string, kind: Kind, tolerance: number): Collection => {
-  const time = new Date().toISOString()
+  const now = new Date()
+  const time = now.toISOString()
+  const date = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, kind === 'infra' ? 16 : 10)
   return {
     id: crypto.randomUUID(), owner, kind, status: 'draft', campaignId: null,
-    createdAt: time, updatedAt: time, step: 0, tolerance, values: {}, extra: {},
+    createdAt: time, updatedAt: time, step: 0, tolerance, values: { date }, extra: {},
     vertices: [], history: [], photos: [], revision: 0, mutation: crypto.randomUUID(), fictitious: kind === 'diagnostico',
   }
 }

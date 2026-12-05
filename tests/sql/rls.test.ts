@@ -66,6 +66,18 @@ beforeAll(async () => {
 afterAll(async () => { await pg.close() })
 
 describe('migrations com PostgreSQL/PostGIS', () => {
+  it('aceita as tolerâncias de 50 e 100 metros nas campanhas e na sincronização', async () => {
+    const [{ id }] = await as(teacher, "select public.gc_campaign_create('Coleta externa',50,true) as id") as { id: string }[]
+    await as(student, 'select public.gc_campaign_join($1)', [id])
+    await as(teacher, "select public.gc_campaign_update($1,'Coleta externa',100,true)", [id])
+    for (const tolerance of [50,100]) {
+      const record = { ...lot(), campaignId: id, tolerance }
+      await stage(student, record)
+      expect(await as(student, 'select tolerance from public.tb_metadado_coleta where id=$1', [record.id])).toEqual([{ tolerance }])
+    }
+    await expect(as(teacher, "select public.gc_campaign_create('Inválida',101,true)")).rejects.toMatchObject({ code: '23514' })
+  })
+
   it('reutiliza o código de 24 horas do professor, recusa códigos vencidos e descarta o código dos metadados da conta', async () => {
     type Invitation = { code: string; expires_at: string }
     const [first] = await as(teacher, 'select public.gc_signup_code() as invite') as { invite: Invitation }[]

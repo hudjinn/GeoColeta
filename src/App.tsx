@@ -204,8 +204,6 @@ function WorkspaceApp({ owner, online, localDemo, fullName, theme, setTheme, lea
     setError('')
     try {
       const draft = initialCollection(owner, kind, workspace.tolerance)
-      const date = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString()
-      draft.values = { date: date.slice(0, kind === 'infra' ? 16 : 10) }
       await db.collections.add(draft)
       navigate('/editar/' + draft.id)
     } catch { setError('Não foi possível criar um rascunho. Verifique o espaço de armazenamento.') }

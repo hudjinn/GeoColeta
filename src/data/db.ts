@@ -1,11 +1,12 @@
 import Dexie, { type Table } from 'dexie'
-import { demoOwner, type Campaign, type Category, type Collection, type Square } from '../domain/types'
+import { demoOwner, initialCollection, type Campaign, type Category, type Collection, type Square } from '../domain/types'
 
 export type Reference = { owner: string; role: 'aluno' | 'professor'; campaigns: Campaign[]; categories: Category[]; squares: Square[] }
 class GeoDatabase extends Dexie {
   collections!: Table<Collection, [string, string]>
   editBackups!: Table<Collection, [string, string]>
   references!: Table<Reference, string>
+  squares!: Table<Square & { owner: string }, [string, string]>
   constructor() {
     super('geocoleta')
     this.version(1).stores({
@@ -13,6 +14,7 @@ class GeoDatabase extends Dexie {
       references: 'owner',
     })
     this.version(2).stores({ editBackups: '[owner+id]' })
+    this.version(3).stores({ squares: '[owner+id],owner' })
   }
 }
 export const db = new GeoDatabase()
@@ -34,8 +36,17 @@ export async function editCollection(record: Collection) {
     await db.collections.put({ ...current, status: 'draft', step: 0 })
   })
 }
-export async function completeCollection(owner: string, id: string, valid: (current: Collection) => void) {
-  await db.transaction('rw', db.collections, db.editBackups, async () => {
+export async function saveSquareForDraft(owner: string, id: string, square: Square) {
+  await db.transaction('rw', db.squares, db.collections, async () => {
+    const current = await db.collections.get([owner, id])
+    if (!current || current.kind !== 'infra' || current.status !== 'draft' || current.deleted) throw new Error('O rascunho não está disponível.')
+    await db.squares.add({ ...square, owner })
+    await db.collections.update([owner, id], { square, updatedAt: new Date().toISOString() })
+  })
+}
+
+export async function completeCollection(owner: string, id: string, valid: (current: Collection) => void, nextTolerance?: number) {
+  return db.transaction('rw', db.collections, db.editBackups, async () => {
     const key: [string, string] = [owner, id]
     const current = await db.collections.get(key)
     if (!current || current.status !== 'draft' || current.deleted) throw new Error('O rascunho já foi alterado.')
@@ -44,6 +55,11 @@ export async function completeCollection(owner: string, id: string, valid: (curr
     const values = { ...current.values, [idField]: String(current.values[idField] ?? '').trim() || current.id }
     await db.collections.put({ ...current, values, status: 'pending', mutation: crypto.randomUUID(), updatedAt: new Date().toISOString() })
     await db.editBackups.delete(key)
+    if (nextTolerance !== undefined && current.kind === 'infra' && current.square) {
+      const next = initialCollection(owner, 'infra', nextTolerance)
+      await db.collections.add({ ...next, square: current.square, campaignId: current.campaignId })
+      return next.id
+    }
   })
 }
 export async function discardDraft(record: Collection) {
