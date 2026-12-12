@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { completeCollection, db, discardCollection, discardDraft, editCollection, ownerCollections, patchCollection } from '../../src/data/db'
+import { completeCollection, db, discardCollection, discardDraft, editCollection, ownerCollections, patchCollection, sendIndividualsToCampaign } from '../../src/data/db'
 import { initialCollection } from '../../src/domain/types'
 
 const api = vi.hoisted(() => ({
@@ -21,6 +21,15 @@ beforeEach(async () => {
 })
 
 describe('persistência local e sincronização', () => {
+  it('preserva todo o lote quando uma coleta selecionada já mudou', async () => {
+    const first = { ...initialCollection('one', 'infra', 10), status: 'synced' as const, revision: 1 }
+    const second = { ...initialCollection('one', 'infra', 10), status: 'synced' as const, revision: 1 }
+    const campaign = { id: 'turma', name: 'Turma', owner_id: 'teacher', training: true, real_authorized: false, tolerance: 20 }
+    await db.collections.bulkAdd([first, { ...second, status: 'syncing' }])
+    await expect(sendIndividualsToCampaign('one', [first, second], campaign)).rejects.toThrow('Uma coleta mudou')
+    expect(await db.collections.get(['one', first.id])).toEqual(first)
+  })
+
   it('usa o UUID como identificador ao concluir e mantém identificadores anteriores', async () => {
     const lot = initialCollection('one', 'lote', 10)
     const element = { ...initialCollection('one', 'infra', 10), values: { code: 'Elemento anterior' } }

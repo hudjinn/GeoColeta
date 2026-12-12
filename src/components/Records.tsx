@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { FileDown, LocateFixed, Pencil, Trash2 } from 'lucide-react'
-import { discardCollection, editCollection, sendIndividualToCampaign } from '../data/db'
+import { canSendIndividual, discardCollection, editCollection, sendIndividualsToCampaign } from '../data/db'
 import { reloadConflict } from '../data/sync'
 import { downloadExport, recordName, type ExportFormat } from '../domain/export'
 import { conservation, infraFields, interview, lotFields, quality, validateCollection, yes } from '../domain/forms'
@@ -47,8 +47,7 @@ export function Details({ record, workspace, own = false }: { record: Collection
   const [queued, setQueued] = useState(false)
   const category = workspace.categories.find(c => c.id === record.values.category)
   const campaign = workspace.campaigns.find(c => c.id === record.campaignId)
-  const destinations = own && record.owner !== demoOwner && !record.campaignId &&
-    (record.status === 'synced' || record.status === 'pending' && !record.syncStartedAt)
+  const destinations = own && canSendIndividual(record, workspace.owner)
     ? workspace.campaigns.filter(c => c.training && !c.archived_at) : []
   const author = collectorName(record, record.owner === workspace.owner ? workspace.fullName : undefined)
   const attributes = record.kind === 'lote' ? lotFields : record.kind === 'infra' ? infraFields : interview.flatMap(s => s.fields)
@@ -78,7 +77,7 @@ export function Details({ record, workspace, own = false }: { record: Collection
       const target = destinations.find(c => c.id === destination)
       if (!target || sending) return
       setSending(true); setError('')
-      try { await sendIndividualToCampaign(record, target); setQueued(true) }
+      try { await sendIndividualsToCampaign(workspace.owner, [record], target); setQueued(true) }
       catch (e) { setError((e as Error).message) }
       finally { setSending(false) }
     }}>
@@ -109,6 +108,45 @@ export function Details({ record, workspace, own = false }: { record: Collection
 }
 
 type Props = { records: Collection[]; workspace: Workspace }
+
+function BatchDelivery({ records, workspace }: Props) {
+  const [destination, setDestination] = useState('')
+  const [sending, setSending] = useState(false)
+  const [message, setMessage] = useState<{ error: boolean; text: string }>()
+  const eligible = records.filter(record => canSendIndividual(record, workspace.owner))
+  const campaigns = workspace.campaigns.filter(c => c.training && !c.archived_at)
+  const target = campaigns.find(c => c.id === destination)
+  return <>
+    {eligible.length > 0 && <details className="panel exports">
+      <summary>Enviar coletas em lote</summary>
+      {campaigns.length ? <form className="stack" onSubmit={async e => {
+        e.preventDefault()
+        if (!target || sending) return
+        setSending(true); setMessage(undefined)
+        try {
+          await sendIndividualsToCampaign(workspace.owner, eligible, target)
+          setDestination('')
+          setMessage({ error: false, text: eligible.length === 1
+            ? '1 coleta entrou na fila de envio.' : eligible.length + ' coletas entraram na fila de envio.' })
+        } catch (error) { setMessage({ error: true, text: (error as Error).message }) }
+        finally { setSending(false) }
+      }}>
+        <p className="muted">O envio inclui as coletas individuais prontas para envio nos filtros atuais.</p>
+        <label>Campanha para envio em lote<select value={destination} onChange={e => setDestination(e.target.value)} required>
+          <option value="">Selecione a campanha da turma</option>
+          {campaigns.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+        </select></label>
+        <button type="submit" className="button primary" disabled={!target || sending}>
+          {eligible.length === 1 ? 'Enviar 1 coleta' : 'Enviar ' + eligible.length + ' coletas'}
+        </button>
+      </form> : <p className="muted">Entre na campanha da turma em <Link to="/configuracoes">Configurações → Campanhas</Link> para enviar as coletas.</p>}
+    </details>}
+    {message && <p className={'notice ' + (message.error ? 'bad' : 'neutral')} role={message.error ? 'alert' : 'status'}>
+      {message.text}{!message.error && <> Acompanhe em <Link to="/sincronizacao">Sincronização</Link>.</>}
+    </p>}
+  </>
+}
+
 export function Records({ records, workspace }: Props) {
   const [kind, setKind] = useState<Kind | ''>('')
   const [campaign, setCampaign] = useState('')
@@ -127,6 +165,7 @@ export function Records({ records, workspace }: Props) {
       <label>Data da coleta<input type="date" value={date} onChange={e => setDate(e.target.value)} /></label>
       <label>Situação<select value={status} onChange={e => setStatus(e.target.value as Status | '')}><option value="">Todas</option>{Object.entries(statuses).map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
     </div>
+    <BatchDelivery records={visible} workspace={workspace} />
     <ExportControls records={visible} workspace={workspace} />
     {visible.length ? <div className="record-list">{visible.map(r => <button key={r.id} className="record-row" aria-pressed={r.id === selected} onClick={() => select(r.id)}>
       <span><strong>{recordName(r)}</strong><small>{modules[r.kind].title}{r.owner !== demoOwner &&

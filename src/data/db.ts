@@ -62,18 +62,24 @@ export async function completeCollection(owner: string, id: string, valid: (curr
     }
   })
 }
-export async function sendIndividualToCampaign(record: Collection, campaign: Campaign) {
+export function canSendIndividual(record: Collection, owner: string) {
+  return record.owner === owner && owner !== demoOwner && !record.deleted && !record.campaignId &&
+    (record.status === 'synced' || record.status === 'pending' && !record.syncStartedAt)
+}
+
+export async function sendIndividualsToCampaign(owner: string, records: Collection[], campaign: Campaign) {
+  if (!campaign.training || campaign.archived_at) throw new Error('Escolha uma campanha de treinamento ativa.')
   await db.transaction('rw', db.collections, async () => {
-    const key: [string, string] = [record.owner, record.id]
-    const current = await db.collections.get(key)
-    if (!current || current.deleted || current.campaignId || current.mutation !== record.mutation ||
-        !(current.status === 'synced' || current.status === 'pending' && !current.syncStartedAt)) {
-      throw new Error('Aguarde a sincronização da coleta individual antes de enviá-la à campanha.')
-    }
-    if (!campaign.training || campaign.archived_at) throw new Error('Escolha uma campanha de treinamento ativa.')
-    await db.collections.put({ ...current, campaignId: campaign.id, campaignChosen: true, tolerance: campaign.tolerance,
-      status: 'pending', mutation: crypto.randomUUID(), updatedAt: new Date().toISOString(),
-      error: undefined, retryAt: undefined, syncStartedAt: undefined })
+    const currentRecords = await db.collections.bulkGet(records.map(record => [owner, record.id]))
+    const updatedAt = new Date().toISOString()
+    await db.collections.bulkPut(currentRecords.map((current, index) => {
+      const record = records[index]
+      if (record.owner !== owner || !current || current.mutation !== record.mutation || !canSendIndividual(current, owner)) {
+        throw new Error('Uma coleta mudou desde que a lista foi aberta. Confira a lista e tente outra vez.')
+      }
+      return { ...current, campaignId: campaign.id, campaignChosen: true, tolerance: campaign.tolerance,
+        status: 'pending', mutation: crypto.randomUUID(), updatedAt, error: undefined, retryAt: undefined, syncStartedAt: undefined }
+    }))
   })
 }
 export async function discardDraft(record: Collection) {

@@ -79,7 +79,7 @@ for (const mode of ['link', 'código']) test('recupera a senha por ' + mode + ' 
   expect(updated).toEqual(['Nova-senha-2026'])
 })
 
-test('retoma o envio com foto, recupera coleta individual para a turma e isola contas', async ({ page, context }) => {
+test('retoma o envio com foto, envia coletas individuais em lote e isola contas', async ({ page, context }) => {
   let staged = 0
   let uploads = 0
   let finished = false
@@ -187,13 +187,27 @@ test('retoma o envio com foto, recupera coleta individual para a turma e isola c
   expect(JSON.stringify(stored.payload)).not.toContain('aluno@example.test')
   expect(stored.payload.campaignId).toBeNull()
 
+  const second = '6d7d0359-da2d-494b-8842-dece845483e2'
+  const outside = '70a9ca05-c017-4852-a3b3-fc10898b9dba'
+  const day = new Date().toLocaleDateString('sv-SE')
+  for (const [key, date] of [[second, day], [outside, '2020-01-01']]) {
+    const payload = { ...stored.payload, id: key, photos: [], values: { interviewId: key, date, collector: 'Aluno Sobrenome' } }
+    versions.set(key, { ...stored, mutation: key, payload })
+  }
+  await page.getByRole('button', { name: 'Sincronizar agora' }).click()
+  await expect(page.getByRole('button', { name: 'Sincronizar agora' })).toBeEnabled()
   await page.getByRole('link', { name: 'Minhas coletas', exact: true }).click()
-  await page.getByRole('button', { name: /Coleta individual.*Sincronizado/ }).click()
-  await page.getByLabel('Campanha para envio').selectOption(classCampaign.id)
-  await page.getByRole('button', { name: 'Enviar à campanha' }).click()
-  await expect(page.getByText('Coleta enviada à campanha.')).toBeVisible()
-  expect(versions.size).toBe(1)
+  await expect(page.getByRole('button', { name: /Coleta individual.*Sincronizado/ })).toHaveCount(3)
+  await page.getByLabel('Data da coleta').fill(day)
+  await page.getByText('Enviar coletas em lote', { exact: true }).click()
+  await page.getByRole('combobox', { name: 'Campanha para envio em lote' }).selectOption(classCampaign.id)
+  await page.getByRole('button', { name: 'Enviar 2 coletas' }).click()
+  await expect(page.getByText(/2 coletas entraram na fila/)).toBeVisible()
+  await expect(page.getByRole('button', { name: /Campanha da turma.*Sincronizado/ })).toHaveCount(2)
+  expect(versions.size).toBe(3)
   expect(versions.get(id)).toMatchObject({ revision: 2, payload: { campaignId: classCampaign.id, tolerance: 15, photos: [{ path: expect.any(String) }] } })
+  expect(versions.get(second)).toMatchObject({ revision: 2, payload: { campaignId: classCampaign.id } })
+  expect(versions.get(outside)).toMatchObject({ revision: 1, payload: { campaignId: null } })
 
   await page.getByRole('navigation').getByRole('link', { name: 'Configurações' }).click()
   await page.getByRole('button', { name: 'Sair da conta' }).click()
@@ -205,8 +219,8 @@ test('retoma o envio com foto, recupera coleta individual para a turma e isola c
   await signIn('professor@example.test')
   await page.getByRole('link', { name: 'Área do professor' }).click()
   const delivery = page.getByRole('button', { name: /Aluno Sobrenome.*Recebido/ })
-  await expect(delivery).toBeVisible()
-  await delivery.click()
+  await expect(delivery).toHaveCount(2)
+  await delivery.first().click()
   await expect(page.getByText('Responsável pela coleta')).toBeVisible()
 })
 

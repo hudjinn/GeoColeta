@@ -11,6 +11,8 @@
 
 Se você enviou uma atividade como **Coleta individual**, entre na campanha da turma em **Configurações → Campanhas**. Depois, em **Minhas coletas**, abra o registro sincronizado, selecione a campanha em **Campanha para envio** e toque em **Enviar à campanha**.
 
+Para enviar várias de uma vez, ajuste os filtros em **Minhas coletas**, abra **Enviar coletas em lote**, escolha a campanha e confirme a quantidade exibida no botão. Acompanhe o envio em **Sincronização**.
+
 ## Praticar sem conta
 
 Escolha **Entrar → Praticar neste dispositivo**. As coletas ficam neste aparelho. Se a atividade pedir medições adicionais, abra **Opções e detalhes do GPS** para consultar UTM, comparar leituras ou experimentar a média de cinco posições.
