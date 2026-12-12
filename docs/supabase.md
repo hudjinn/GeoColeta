@@ -23,6 +23,7 @@ Como alternativa em um projeto novo, execute uma vez o conteúdo de cada arquivo
 | [202612050007_tolerancias_de_campo.sql](../supabase/migrations/202612050007_tolerancias_de_campo.sql) | Tolerâncias de 50 m e 100 m em campanhas e coletas. |
 | [202612050008_categoria_lixeira.sql](../supabase/migrations/202612050008_categoria_lixeira.sql) | Opção Lixeira na coleta de infraestrutura de praças. |
 | [202612120009_recuperacao_pelo_professor.sql](../supabase/migrations/202612120009_recuperacao_pelo_professor.sql) | Lista autorizada de alunos para recuperação de acesso. |
+| [202612120010_campanhas_e_alunos.sql](../supabase/migrations/202612120010_campanhas_e_alunos.sql) | Campanhas de treinamento disponíveis para seleção e lista de alunos do projeto. |
 
 ## Auth e Storage
 
@@ -63,7 +64,9 @@ set role = 'professor'
 where id = 'UUID_DA_CONTA'::uuid;
 ```
 
-O professor cria a campanha em **Área do professor**. Para treinamento, compartilhe o código que aparece na campanha. Cada aluno aceita o código em **Configurações → Campanhas**. A tolerância da campanha é vinculada à entrega e validada pelo servidor. Um aluno membro consulta apenas suas coletas. A consulta às entregas da turma fica com o professor responsável.
+O professor cria a campanha em **Área do professor**. As campanhas de treinamento ativas aparecem para os alunos no formulário de coleta e ao enviar coletas já salvas. A primeira entrega registra a participação do aluno. A tolerância da campanha é vinculada à entrega e validada pelo servidor. Cada aluno consulta suas próprias coletas. A consulta às entregas da turma fica com o professor responsável.
+
+Em **Área do professor → Alunos cadastrados no projeto**, consulte os alunos cadastrados no Supabase pelo nome e identificador. A lista inclui alunos sem campanha. A recuperação de acesso continua disponível para alunos confirmados que participam de uma campanha ativa do professor.
 
 O GeoColeta vincula a entrega ao UUID da conta e usa o nome completo informado no cadastro ou em **Configurações**. O e-mail é tratado pelo Supabase Auth e fica fora da identificação das entregas. A sexta migration permite ao professor ver o nome atual do aluno também nas entregas anteriores.
 

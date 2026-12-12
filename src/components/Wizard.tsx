@@ -193,7 +193,7 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
           <option key={c.id} value={c.id}>{c.name}{c.archived_at ? ' · Arquivada' : c.training ? '' : ' · Real'}</option>)}
       </select></label>}
       {owner !== demoOwner && !record.campaignId && !activeCampaigns.length && <p className="notice neutral">
-        Esta coleta ficará como individual. Para entregá-la ao professor, entre na campanha com o código em <Link to="/configuracoes">Configurações</Link>.
+        Esta coleta ficará como individual. Se a turma já tem uma campanha, atualize a lista em <Link to="/configuracoes">Configurações → Campanhas</Link>.
       </p>}
       {kind === 'lote' && step === 0 && <FormFields fields={lotFields} main={['municipality', 'district', 'use']} values={values} onChange={field} />}
       {kind === 'lote' && step === 1 && <>

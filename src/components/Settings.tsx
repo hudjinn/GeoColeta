@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Cloud, CloudOff, Copy, Download, RefreshCw } from 'lucide-react'
 import { Link } from 'react-router-dom'
-import { getSignupCode, joinCampaign, loadRemote, reloadConflict } from '../data/sync'
+import { getSignupCode, loadRemote, reloadConflict } from '../data/sync'
 import { supabase } from '../data/client'
 import { discardCollection } from '../data/db'
 import { recordName } from '../domain/export'
@@ -10,6 +10,7 @@ import { statuses, type Collection, tolerances } from '../domain/types'
 import { CollectionMap, Details, ExportControls, issues } from './Records'
 import { CampaignManager } from './CampaignManager'
 import { StudentRecovery } from './StudentRecovery'
+import { ProjectStudents } from './ProjectStudents'
 import type { Workspace } from './Wizard'
 
 const errorText = (err: unknown) => err && typeof err === 'object' && 'message' in err ? String(err.message) : 'Não foi possível concluir a operação.'
@@ -146,8 +147,8 @@ export function Settings({ workspace, theme, onTheme, onTolerance, onLogout, loc
   workspace: Workspace; theme: string; onTheme: (v: string) => void; onTolerance: (v: number) => void
   onLogout: () => void; localDemo: boolean; install?: () => void
 }) {
-  const [invite, setInvite] = useState('')
   const [message, setMessage] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
   const [profileMessage, setProfileMessage] = useState('')
   const [savingProfile, setSavingProfile] = useState(false)
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
@@ -172,16 +173,18 @@ export function Settings({ workspace, theme, onTheme, onTolerance, onLogout, loc
       </div>
       <p className="muted">A tolerância segue o objetivo didático da atividade. Uma campanha define seu próprio valor.</p>
     </section>
-    {!localDemo && <form className="panel stack" onSubmit={async e => {
-      e.preventDefault(); setMessage('')
-      try { await joinCampaign(invite.trim()); await workspace.refresh(); setInvite(''); setMessage('Campanha adicionada.') }
-      catch (e) { setMessage(errorText(e)) }
-    }}><h2>Campanhas</h2><p className="muted">Insira o código compartilhado pelo professor para participar de uma campanha de treinamento.</p>
-      <label>Código da campanha<input value={invite} onChange={e => setInvite(e.target.value)} required /></label>
-      <button className="button" disabled={!workspace.online}>Participar</button>
+    {!localDemo && <section className="panel stack">
+      <h2>Campanhas</h2><p className="muted">Escolha a campanha diretamente no formulário de coleta ou ao enviar coletas já salvas.</p>
+      {!workspace.campaigns.some(c => !c.archived_at) && <p className="muted">Nenhuma campanha ativa disponível.</p>}
       {workspace.campaigns.map(c => <small key={c.id}>{c.name} · {c.training ? 'Treinamento' : 'Real'} · {c.tolerance} m{c.archived_at ? ' · Arquivada' : ''}</small>)}
+      <button type="button" className="button" disabled={!workspace.online || refreshing} onClick={async () => {
+        setRefreshing(true); setMessage('')
+        try { await workspace.refresh() }
+        catch (e) { setMessage(errorText(e)) }
+        finally { setRefreshing(false) }
+      }}>{refreshing ? 'Atualizando…' : 'Atualizar campanhas'}</button>
       {workspace.role === 'professor' && <Link className="button" to="/professor">Área do professor</Link>}
-    </form>}
+    </section>}
     {message && <p className="notice neutral" role="status">{message}</p>}
     <section className="panel stack"><h2>Instalar no celular</h2>
       {install && <button className="button primary" onClick={install}><Download size={17} /> Instalar GeoColeta</button>}
@@ -310,12 +313,12 @@ export function Teacher({ workspace }: { workspace: Workspace }) {
   return <div className="stack">
     <div><h1>Área do professor</h1><p className="muted">Gerencie campanhas e acompanhe a qualidade das entregas.</p></div>
     <SignupCode online={workspace.online} />
+    <ProjectStudents online={online} />
     <CampaignManager workspace={workspace} campaigns={owned} selected={id ?? ''} onSelect={setSelected} />
     {campaign && !campaign.archived_at && <StudentRecovery key={campaign.id} campaignId={campaign.id} online={online} />}
     <section className="panel stack">
       <div className="section-heading"><h2>Entregas da turma</h2>{campaign && <button type="button" className="button" disabled={!online || busy} onClick={() => setAttempt(n => n + 1)}><RefreshCw size={17} /> Atualizar</button>}</div>
       {campaign ? <h3>{campaign.name}</h3> : <p className="muted">Selecione uma campanha para consultar as entregas.</p>}
-      {campaign?.training && !campaign.archived_at && <label>Código para os alunos<input value={campaign.id} readOnly onFocus={e => e.target.select()} /></label>}
       {!workspace.online && <p className="notice warn">Conecte-se para consultar as entregas autorizadas.</p>}
       {busy && <p role="status">Consultando campanha…</p>}
       {response?.error && <p className="notice bad" role="alert">{response.error}</p>}

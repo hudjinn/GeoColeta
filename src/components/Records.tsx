@@ -139,7 +139,7 @@ function BatchDelivery({ records, workspace }: Props) {
         <button type="submit" className="button primary" disabled={!target || sending}>
           {eligible.length === 1 ? 'Enviar 1 coleta' : 'Enviar ' + eligible.length + ' coletas'}
         </button>
-      </form> : <p className="muted">Entre na campanha da turma em <Link to="/configuracoes">Configurações → Campanhas</Link> para enviar as coletas.</p>}
+      </form> : <p className="muted">Nenhuma campanha ativa disponível. Atualize a lista em <Link to="/configuracoes">Configurações → Campanhas</Link>.</p>}
     </details>}
     {message && <p className={'notice ' + (message.error ? 'bad' : 'neutral')} role={message.error ? 'alert' : 'status'}>
       {message.text}{!message.error && <> Acompanhe em <Link to="/sincronizacao">Sincronização</Link>.</>}

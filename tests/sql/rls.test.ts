@@ -66,6 +66,33 @@ beforeAll(async () => {
 afterAll(async () => { await pg.close() })
 
 describe('migrations com PostgreSQL/PostGIS', () => {
+  it('mostra campanhas ativas sem convite e vincula o aluno ao enviar a primeira coleta', async () => {
+    const [{ id: first, second }] = await as(teacher, "select public.gc_campaign_create('Praça',10,true) as id, public.gc_campaign_create('Lote',10,true) as second") as { id: string; second: string }[]
+    const available = await as(student, 'select id from public.tb_campanha where id in ($1,$2,$3)', [first, second, realCampaign])
+    expect(available).toHaveLength(2)
+    expect(available).toEqual(expect.arrayContaining([{ id: first }, { id: second }]))
+    const membership = 'select user_id from public.tb_campanha_membro where campaign_id=$1'
+    expect(await as(teacher, membership, [first])).toEqual([])
+    const record = { ...lot(), campaignId: first }
+    await stage(student, record)
+    await finish(student, record)
+    expect(await as(teacher, membership, [first])).toEqual([{ user_id: student }])
+    expect(await as(teacher, 'select id from public.tb_coleta where id=$1', [record.id])).toEqual([{ id: record.id }])
+    expect(await as(other, 'select id from public.tb_coleta where id=$1', [record.id])).toEqual([])
+    await as(teacher, 'select public.gc_campaign_archive($1,true)', [second])
+    expect(await as(student, 'select id from public.tb_campanha where id=$1', [second])).toEqual([])
+  })
+
+  it('lista alunos sem campanha para professores e deixa os e-mails de fora', async () => {
+    const id = uuid()
+    await pg.query('insert into auth.users(id,email,raw_user_meta_data) values ($1,$2,$3)',
+      [id, 'sem-campanha@example.test', JSON.stringify({ full_name: 'Aluna sem campanha' })])
+    try {
+      expect(await as(teacher, 'select * from public.gc_project_students()')).toContainEqual({ student_id: id, full_name: 'Aluna sem campanha' })
+      expect(await as(student, 'select * from public.gc_project_students()')).toEqual([])
+    } finally { await pg.query('delete from auth.users where id=$1', [id]) }
+  })
+
   it('restringe a recuperação aos alunos confirmados de uma campanha ativa do solicitante', async () => {
     const [row] = await as(teacher, "select public.gc_campaign_create('Recuperação',10,true) as id") as { id: string }[]
     const list = 'select * from public.gc_campaign_recovery_students($1,$2)'

@@ -220,7 +220,7 @@ function WorkspaceApp({ owner, online, localDemo, fullName, theme, setTheme, lea
     let current = true
     const failed = () => { if (current) setError('Não foi possível atualizar os dados da nuvem. Seus dados locais continuam disponíveis.') }
     void Promise.all([refresh(), sync(true)]).then(() => { if (current) setError('') }).catch(failed)
-    const timer = window.setInterval(() => void sync().catch(failed), 45_000)
+    const timer = window.setInterval(() => void Promise.all([refresh(), sync()]).catch(failed), 45_000)
     return () => { current = false; clearInterval(timer) }
   }, [refresh, sync, localDemo, online])
   useEffect(() => {

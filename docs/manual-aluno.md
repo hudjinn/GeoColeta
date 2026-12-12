@@ -1,6 +1,6 @@
 # Manual do aluno
 
-1. Abra o GeoColeta com internet e entre com a conta do curso. Para criar conta, informe seu nome completo, e-mail, senha e o código de cadastro em **Entrar → Criar conta**. Se já tem conta, complete seu nome em **Configurações → Conta neste dispositivo**. Para participar de uma campanha, use o código da campanha em **Configurações → Campanhas**.
+1. Abra o GeoColeta com internet e entre com a conta do curso. Para criar conta, informe seu nome completo, e-mail, senha e o código de cadastro em **Entrar → Criar conta**. Se já tem conta, complete seu nome em **Configurações → Conta neste dispositivo**.
 2. Para instalar, abra o menu do Chrome no Android e escolha **Instalar app** ou **Adicionar à tela inicial**. No iPhone, abra o menu **Compartilhar** do Safari e toque em **Adicionar à Tela de Início**. Abra o aplicativo instalado ainda com internet e confirme o acesso.
 3. Na tela **Início**, escolha a atividade. Selecione a campanha ao iniciar. Ela define a tolerância. Nas coletas individuais você pode definir a tolerância padrão em **Configurações**.
 4. Toque em **Capturar posição** e autorize o uso da localização. O aplicativo salva a leitura do aparelho e mostra a latitude, a longitude e a estimativa de incerteza.
@@ -9,7 +9,7 @@
 7. Termine com **Concluir coleta** ou **Salvar e encerrar**. Acompanhe o estado em **Sincronização** até aparecer como **Sincronizado** em **Minhas coletas**. Use **Sincronizar agora** para tentar de novo quando houver erro.
 8. Em **Minhas coletas**, filtre os registros, consulte os detalhes e exporte os dados da atividade. Para diagnóstico, selecione **XLSX** para ter as sete abas. Em lotes, escolha **Polígonos** ou **Vértices** antes de exportar.
 
-Se você enviou uma atividade como **Coleta individual**, entre na campanha da turma em **Configurações → Campanhas**. Depois, em **Minhas coletas**, abra o registro sincronizado, selecione a campanha em **Campanha para envio** e toque em **Enviar à campanha**.
+Se você enviou uma atividade como **Coleta individual**, abra o registro sincronizado em **Minhas coletas**, selecione a campanha em **Campanha para envio** e toque em **Enviar à campanha**. As campanhas de treinamento ativas ficam disponíveis para seleção. Para atualizar a lista, abra **Configurações → Campanhas → Atualizar campanhas**.
 
 Para enviar várias de uma vez, ajuste os filtros em **Minhas coletas**, abra **Enviar coletas em lote**, escolha a campanha e confirme a quantidade exibida no botão. Acompanhe o envio em **Sincronização**.
 
