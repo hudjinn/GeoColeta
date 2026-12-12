@@ -27,6 +27,8 @@ Como alternativa em um projeto novo, execute uma vez o conteúdo de cada arquivo
 
 Em **Authentication**, habilite o provedor **Email** e permita novos cadastros. Em **URL Configuration**, use o endereço final do site, incluindo o subdiretório. Adicione também a URL de desenvolvimento quando necessário. [URLs de redirecionamento](https://supabase.com/docs/guides/auth/redirect-urls)
 
+Para **Esqueci a senha**, mantenha a URL base do GeoColeta em **Site URL** ou **Redirect URLs** e preserve o link `{{ .ConfirmationURL }}` no modelo **Reset Password**. Configure SMTP personalizado para enviar links aos alunos. O SMTP padrão só entrega aos membros da equipe do projeto. [Configuração de SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
+
 ### Cadastro por código do professor
 
 1. Aplique a migration de códigos de cadastro. Para um projeto já atualizado até a quarta migration, execute apenas `202612010005_codigo_cadastro.sql`.

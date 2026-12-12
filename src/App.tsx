@@ -12,12 +12,13 @@ import { fullName } from './domain/people'
 import { demoOwner, initialCollection, tolerances, type Kind } from './domain/types'
 import { Home } from './components/Home'
 import { CollectionMap, Records } from './components/Records'
-import { Access, Settings, SyncView, Teacher } from './components/Settings'
+import { Access, NewPassword, Settings, SyncView, Teacher } from './components/Settings'
 import { WizardRoute, type Workspace } from './components/Wizard'
 
 type InstallPrompt = Event & { prompt(): Promise<void>; userChoice: Promise<{ outcome: string }> }
 type Identity = { id: string; fullName?: string }
 const marker = 'geocoleta-local-session'
+const recoveryMarker = 'geocoleta-password-recovery'
 const tabs = [
   { path: '/', label: 'Início', icon: House }, { path: '/coletas', label: 'Minhas coletas', icon: ClipboardList },
   { path: '/mapa', label: 'Mapa', icon: MapIcon }, { path: '/sincronizacao', label: 'Sincronização', icon: CloudUpload },
@@ -38,6 +39,8 @@ function cachedIdentity(): Identity | null {
 export default function App() {
   const [account, setAccount] = useState<Identity | null>(() => cachedIdentity())
   const [authReady, setAuthReady] = useState(!supabase || !navigator.onLine)
+  const [exchangingCode, setExchangingCode] = useState(() => !!supabase && !!new URLSearchParams(window.location.search).get('code'))
+  const [recoveryOwner, setRecoveryOwner] = useState(() => sessionStorage.getItem(recoveryMarker))
   const [localDemo, setLocalDemo] = useState(() => sessionStorage.getItem('geocoleta-demo') === '1')
   const [online, setOnline] = useState(navigator.onLine)
   const [theme, setTheme] = useState(stored('geocoleta-theme') || 'dark')
@@ -85,20 +88,41 @@ export default function App() {
     let active = true
     const { data } = client.auth.onAuthStateChange((event, session) => {
       if (!active) return
-      if (event === 'SIGNED_OUT') accept()
-      else accept(session?.user, !navigator.onLine)
+      if (event === 'SIGNED_OUT') {
+        sessionStorage.removeItem(recoveryMarker)
+        setRecoveryOwner(null)
+        accept()
+      } else {
+        if (event === 'PASSWORD_RECOVERY' && session?.user) {
+          sessionStorage.setItem(recoveryMarker, session.user.id)
+          setRecoveryOwner(session.user.id)
+        }
+        accept(session?.user, !navigator.onLine)
+      }
     })
     const url = new URL(window.location.href)
     const code = url.searchParams.get('code')
     if (code) {
+      const invalidLink = () => {
+        if (active) setNotice('O link está inválido ou expirou. Abra-o no navegador em que foi solicitado ou peça um novo link.')
+      }
       void client.auth.exchangeCodeForSession(code).then(({ error }) => {
-        if (error && active) setNotice('O link de confirmação exige o navegador em que a conta foi criada. Você também pode tentar entrar com sua senha.')
-      }).finally(() => {
+        if (error) invalidLink()
+      }).catch(invalidLink).finally(() => {
         if (!active) return
         url.searchParams.delete('code')
+        url.searchParams.delete('sb_flow_id')
         window.history.replaceState(window.history.state, '', url)
+        setExchangingCode(false)
       })
     } else {
+      const fragment = new URLSearchParams(url.hash.slice(1))
+      if (url.searchParams.has('error_code') || fragment.has('error_code')) {
+        setNotice('O link está inválido ou expirou. Volte à tela de entrada para solicitar outro.')
+        for (const key of ['error', 'error_code', 'error_description', 'sb_flow_id']) url.searchParams.delete(key)
+        if (fragment.has('error_code')) url.hash = ''
+        window.history.replaceState(window.history.state, '', url)
+      }
       void client.auth.getSession().then(({ data, error }) => {
         if (active) accept(data.session?.user, !navigator.onLine || !!error)
       }).catch(() => { if (active) accept(undefined, true) })
@@ -110,6 +134,7 @@ export default function App() {
   }, [location.pathname])
 
   const owner = account?.id ?? (localDemo ? demoOwner : '')
+  const recovering = !!account && account.id === recoveryOwner
   const demo = owner === demoOwner
   const leave = async () => {
     if (demo) { sessionStorage.removeItem('geocoleta-demo'); setLocalDemo(false); navigate('/'); return }
@@ -140,7 +165,13 @@ export default function App() {
     {update && <div className="app-message notice neutral" role="status">Uma atualização está disponível.<button className="button" onClick={update}>Atualizar aplicativo</button></div>}
     {offlineReady && <div className="app-message notice good" role="status">Aplicativo pronto para abrir offline.<button className="button" onClick={() => setOfflineReady(false)}>Fechar</button></div>}
     <main className="app-main">
-      {owner ? <WorkspaceApp key={owner} owner={owner} online={online} localDemo={demo} fullName={account?.fullName}
+      {exchangingCode ? <p role="status">Validando link…</p> : recovering ?
+        <NewPassword owner={owner} online={online} onSaved={() => {
+          sessionStorage.removeItem(recoveryMarker)
+          setRecoveryOwner(null)
+          setNotice('Senha atualizada.')
+          navigate('/', { replace: true })
+        }} /> : owner ? <WorkspaceApp key={owner} owner={owner} online={online} localDemo={demo} fullName={account?.fullName}
         theme={theme} setTheme={setTheme} leave={() => void leave()} install={install ? () => { void install.prompt().then(() => install.userChoice).finally(() => setInstall(undefined)) } : undefined} /> :
         <Routes>
           <Route path="/" element={<Home onStart={() => navigate('/acesso')} active={false} online={online} pending={0} demo={false} />} />

@@ -20,6 +20,7 @@ export function Access({ beginDemo, online }: { beginDemo: () => void; online: b
   const [busy, setBusy] = useState(false)
   const [message, setMessage] = useState('')
   const [signup, setSignup] = useState(false)
+  const [reset, setReset] = useState(false)
   const [registration, setRegistration] = useState<'checking' | 'code' | 'email'>('checking')
   useEffect(() => {
     if (!signup || !supabase || !online) return
@@ -36,6 +37,17 @@ export function Access({ beginDemo, online }: { beginDemo: () => void; online: b
     if (signup && !completeName) { setMessage('Informe seu nome completo.'); return }
     setBusy(true); setMessage('')
     try {
+      if (reset) {
+        const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+          redirectTo: new URL(import.meta.env.BASE_URL, window.location.origin).href,
+        })
+        if (error && (!error.status || error.status >= 500)) {
+          setMessage('Não foi possível solicitar o link agora. Tente novamente ou fale com o professor.')
+        } else {
+          setMessage('Se o endereço estiver cadastrado, você receberá um link. Confira também o spam e abra o link neste mesmo navegador.')
+        }
+        return
+      }
       const result = signup ? await supabase.auth.signUp({
         email, password, options: {
           data: { full_name: completeName, ...(registration === 'code' ? { geocoleta_signup_code: signupCode.trim() } : {}) },
@@ -49,31 +61,68 @@ export function Access({ beginDemo, online }: { beginDemo: () => void; online: b
           ? 'Abra o link de confirmação enviado ao seu e-mail e depois entre com a senha.'
           : 'A conta ainda está pendente. Consulte o professor sobre a liberação do cadastro.')
       }
-    } catch (e) { setMessage(errorText(e)) }
+    } catch (e) { setMessage(reset ? 'Não foi possível solicitar o link agora. Tente novamente ou fale com o professor.' : errorText(e)) }
     finally { setBusy(false) }
   }
   return <div className="stack narrow">
-    <div><h1>Acesso ao GeoColeta</h1><p className="muted">Entre com a conta do curso para consultar e sincronizar suas coletas.</p></div>
+    <div><h1>{reset ? 'Recuperar senha' : 'Acesso ao GeoColeta'}</h1><p className="muted">{reset
+      ? 'Informe o e-mail que você usou no cadastro.' : 'Entre com a conta do curso para consultar e sincronizar suas coletas.'}</p></div>
     <form className="panel stack" onSubmit={submit}>
       {!supabase && <p className="notice neutral">O Supabase precisa ser configurado para habilitar contas e sincronização.</p>}
       {!online && <p className="notice warn">A primeira autenticação exige internet.</p>}
       {signup && <label>Nome completo<input autoComplete="name" maxLength={120} required value={name} onChange={e => setName(e.target.value)} /></label>}
       <label>E-mail<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
-      <label>Senha<input type="password" autoComplete={signup ? 'new-password' : 'current-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} /></label>
+      {!reset && <label>Senha<input type="password" autoComplete={signup ? 'new-password' : 'current-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} /></label>}
       {signup && registration === 'code' && <label>Código do professor<input autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={64}
         required value={signupCode} onChange={e => setSignupCode(e.target.value)} /></label>}
       {message && <p role="status" className="notice neutral">{message}</p>}
       <div className="actions">
         <button className="button primary" disabled={!online || !supabase || busy || signup &&
-          (registration === 'checking' || registration === 'code' && !signupCode.trim())}>{signup ? 'Criar conta de aluno' : 'Entrar'}</button>
-        <button className="button" type="button" disabled={busy} onClick={() => {
+          (registration === 'checking' || registration === 'code' && !signupCode.trim())}>{reset ? 'Enviar link de recuperação' : signup ? 'Criar conta de aluno' : 'Entrar'}</button>
+        {reset ? <button className="button" type="button" disabled={busy} onClick={() => { setReset(false); setMessage('') }}>Voltar para entrar</button>
+          : <button className="button" type="button" disabled={busy} onClick={() => {
           setSignup(!signup); setRegistration('checking'); setSignupCode(''); setMessage('')
-        }}>{signup ? 'Já tenho conta' : 'Criar conta'}</button>
+        }}>{signup ? 'Já tenho conta' : 'Criar conta'}</button>}
+        {!reset && !signup && <button className="button" type="button" disabled={busy}
+          onClick={() => { setReset(true); setPassword(''); setMessage('') }}>Esqueci a senha</button>}
       </div>
     </form>
     <div className="panel stack"><h2>Praticar sem conta</h2><p className="muted">Use a localização do aparelho. As coletas ficam neste dispositivo.</p>
       <button className="button" onClick={beginDemo}>Praticar neste dispositivo</button>
     </div>
+  </div>
+}
+
+export function NewPassword({ owner, online, onSaved }: { owner: string; online: boolean; onSaved: () => void }) {
+  const [busy, setBusy] = useState(false)
+  const [message, setMessage] = useState('')
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (!supabase || !online || busy) return
+    const fields = new FormData(event.currentTarget)
+    const password = String(fields.get('password') ?? '')
+    if (password !== fields.get('confirmation')) { setMessage('As senhas precisam ser iguais.'); return }
+    setBusy(true); setMessage('')
+    try {
+      const { data } = await supabase.auth.getSession()
+      if (data.session?.user.id !== owner) throw new Error('A sessão de recuperação expirou. Solicite outro link.')
+      const { error } = await supabase.auth.updateUser({ password })
+      if (error?.code === 'same_password') throw new Error('Escolha uma senha diferente da anterior.')
+      if (error?.code === 'weak_password') throw new Error('Escolha uma senha mais forte.')
+      if (error) throw new Error('Não foi possível salvar a senha. Tente novamente ou solicite outro link.')
+      onSaved()
+    } catch (error) { setMessage(errorText(error)) }
+    finally { setBusy(false) }
+  }
+  return <div className="stack narrow">
+    <h1>Definir nova senha</h1>
+    <form className="panel stack" onSubmit={save}>
+      <label>Nova senha<input name="password" type="password" minLength={6} autoComplete="new-password" required /></label>
+      <label>Confirme a nova senha<input name="confirmation" type="password" minLength={6} autoComplete="new-password" required /></label>
+      {!online && <p className="notice warn">Conecte-se à internet para salvar a senha.</p>}
+      {message && <p className="notice bad" role="alert">{message}</p>}
+      <button className="button primary" disabled={!online || busy}>Salvar nova senha</button>
+    </form>
   </div>
 }
 

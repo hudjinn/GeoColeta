@@ -15,6 +15,60 @@ function session(id: string, email: string, fullName?: string) {
     expires_in: 3600, expires_at: expires, refresh_token: 'geocoleta-refresh-local', token_type: 'bearer' }
 }
 
+test('recupera a senha no mesmo navegador e confirma a alteração', async ({ page, context }) => {
+  const email = 'aluno@example.test'
+  const updated: string[] = []
+  let callback = ''
+  await context.route('https://geocoleta-qa.example/**', async route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    const reply = (body: unknown, status = 200) => route.fulfill({
+      status, contentType: 'application/json', ...(status === 204 ? {} : { body: JSON.stringify(body) }),
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, PUT, OPTIONS',
+        'access-control-allow-headers': request.headers()['access-control-request-headers'] ?? '*' },
+    })
+    if (request.method() === 'OPTIONS') return reply(null, 204)
+    if (url.pathname.endsWith('/recover')) {
+      expect(request.postDataJSON()).toMatchObject({ email, code_challenge: expect.any(String) })
+      const redirect = new URL(url.searchParams.get('redirect_to')!)
+      expect(redirect.pathname).toBe(new URL(page.url()).pathname)
+      redirect.searchParams.set('code', 'codigo-de-teste')
+      callback = redirect.href
+      return reply({})
+    }
+    if (url.pathname.endsWith('/token')) {
+      expect(url.searchParams.get('grant_type')).toBe('pkce')
+      expect(request.postDataJSON()).toMatchObject({ auth_code: 'codigo-de-teste', code_verifier: expect.any(String) })
+      return reply(session(student, email, 'Aluno Sobrenome'))
+    }
+    if (url.pathname.endsWith('/user') && request.method() === 'PUT') {
+      updated.push(request.postDataJSON().password)
+      return reply(session(student, email, 'Aluno Sobrenome').user)
+    }
+    return reply([])
+  })
+  await page.goto('./')
+  await page.getByRole('link', { name: 'Entrar', exact: true }).click()
+  await page.getByRole('button', { name: 'Esqueci a senha' }).click()
+  await page.getByLabel('E-mail').fill(email)
+  await page.getByRole('button', { name: 'Enviar link de recuperação' }).click()
+  await expect(page.getByText(/Se o endereço estiver cadastrado/)).toBeVisible()
+  await page.goto(callback)
+  await expect(page.getByRole('heading', { name: 'Definir nova senha' })).toBeVisible()
+  expect(new URL(page.url()).searchParams.has('code')).toBe(false)
+  await page.reload()
+  await page.getByLabel('Nova senha', { exact: true }).fill('Nova-senha-2026')
+  await page.getByLabel('Confirme a nova senha').fill('senha-diferente')
+  await page.getByRole('button', { name: 'Salvar nova senha' }).click()
+  await expect(page.getByRole('alert')).toHaveText('As senhas precisam ser iguais.')
+  expect(updated).toEqual([])
+  await page.getByLabel('Confirme a nova senha').fill('Nova-senha-2026')
+  await page.getByRole('button', { name: 'Salvar nova senha' }).click()
+  await expect(page.getByText('Senha atualizada.')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Módulos de coleta' })).toBeVisible()
+  expect(updated).toEqual(['Nova-senha-2026'])
+})
+
 test('retoma o envio com foto, recupera coleta individual para a turma e isola contas', async ({ page, context }) => {
   let staged = 0
   let uploads = 0
