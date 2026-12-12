@@ -66,6 +66,26 @@ beforeAll(async () => {
 afterAll(async () => { await pg.close() })
 
 describe('migrations com PostgreSQL/PostGIS', () => {
+  it('restringe a recuperação aos alunos confirmados de uma campanha ativa do solicitante', async () => {
+    const [row] = await as(teacher, "select public.gc_campaign_create('Recuperação',10,true) as id") as { id: string }[]
+    const list = 'select * from public.gc_campaign_recovery_students($1,$2)'
+    await as(student, 'select public.gc_campaign_join($1)', [row.id])
+    await as(other, 'select public.gc_campaign_join($1)', [row.id])
+    await as(outsider, 'select public.gc_campaign_join($1)', [row.id])
+    await pg.query("update auth.users set email='aluno@example.test',email_confirmed_at=now(),raw_user_meta_data='{\"full_name\":\"Aluno Sobrenome\"}' where id=$1", [student])
+    try {
+      expect(await as(teacher, list, [row.id, null])).toEqual([{ student_id: student, full_name: 'Aluno Sobrenome' }])
+      expect(await as(teacher, list, [row.id, other])).toEqual([])
+      expect(await as(student, list, [row.id, student])).toEqual([])
+      expect(await as(outsider, list, [row.id, student])).toEqual([])
+      await as(teacher, 'select public.gc_campaign_archive($1,true)', [row.id])
+      expect(await as(teacher, list, [row.id, student])).toEqual([])
+    } finally {
+      await pg.query('update auth.users set email=null,email_confirmed_at=null,raw_user_meta_data=null where id=$1', [student])
+      await pg.query('delete from public.tb_campanha where id=$1', [row.id])
+    }
+  })
+
   it('exibe ao professor uma coleta individual depois que o aluno a envia à campanha', async () => {
     const record = { ...lot(), campaignId: null }
     await stage(student, record)

@@ -9,6 +9,7 @@ import { collectorName, fullName } from '../domain/people'
 import { statuses, type Collection, tolerances } from '../domain/types'
 import { CollectionMap, Details, ExportControls, issues } from './Records'
 import { CampaignManager } from './CampaignManager'
+import { StudentRecovery } from './StudentRecovery'
 import type { Workspace } from './Wizard'
 
 const errorText = (err: unknown) => err && typeof err === 'object' && 'message' in err ? String(err.message) : 'Não foi possível concluir a operação.'
@@ -21,6 +22,8 @@ export function Access({ beginDemo, online }: { beginDemo: () => void; online: b
   const [message, setMessage] = useState('')
   const [signup, setSignup] = useState(false)
   const [reset, setReset] = useState(false)
+  const [useCode, setUseCode] = useState(false)
+  const [recoveryCode, setRecoveryCode] = useState('')
   const [registration, setRegistration] = useState<'checking' | 'code' | 'email'>('checking')
   useEffect(() => {
     if (!signup || !supabase || !online) return
@@ -38,6 +41,11 @@ export function Access({ beginDemo, online }: { beginDemo: () => void; online: b
     setBusy(true); setMessage('')
     try {
       if (reset) {
+        if (useCode) {
+          const { data, error } = await supabase.auth.verifyOtp({ email: email.trim(), token: recoveryCode.trim(), type: 'recovery' })
+          if (error || !data.session) setMessage('Código inválido ou expirado. Confira o e-mail ou solicite outro ao professor.')
+          return
+        }
         const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
           redirectTo: new URL(import.meta.env.BASE_URL, window.location.origin).href,
         })
@@ -72,14 +80,22 @@ export function Access({ beginDemo, online }: { beginDemo: () => void; online: b
       {!online && <p className="notice warn">A primeira autenticação exige internet.</p>}
       {signup && <label>Nome completo<input autoComplete="name" maxLength={120} required value={name} onChange={e => setName(e.target.value)} /></label>}
       <label>E-mail<input type="email" autoComplete="email" required value={email} onChange={e => setEmail(e.target.value)} /></label>
+      {reset && useCode && <label>Código de recuperação<input value={recoveryCode} onChange={e => setRecoveryCode(e.target.value)}
+        inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6,10}" maxLength={10} required /></label>}
       {!reset && <label>Senha<input type="password" autoComplete={signup ? 'new-password' : 'current-password'} minLength={6} required value={password} onChange={e => setPassword(e.target.value)} /></label>}
       {signup && registration === 'code' && <label>Código do professor<input autoCapitalize="characters" autoComplete="off" spellCheck={false} maxLength={64}
         required value={signupCode} onChange={e => setSignupCode(e.target.value)} /></label>}
       {message && <p role="status" className="notice neutral">{message}</p>}
       <div className="actions">
         <button className="button primary" disabled={!online || !supabase || busy || signup &&
-          (registration === 'checking' || registration === 'code' && !signupCode.trim())}>{reset ? 'Enviar link de recuperação' : signup ? 'Criar conta de aluno' : 'Entrar'}</button>
-        {reset ? <button className="button" type="button" disabled={busy} onClick={() => { setReset(false); setMessage('') }}>Voltar para entrar</button>
+          (registration === 'checking' || registration === 'code' && !signupCode.trim())}>{reset
+            ? useCode ? 'Validar código' : 'Enviar link de recuperação' : signup ? 'Criar conta de aluno' : 'Entrar'}</button>
+        {reset && <button className="button" type="button" disabled={busy} onClick={() => {
+          setUseCode(!useCode); setRecoveryCode(''); setMessage('')
+        }}>{useCode ? 'Receber link por e-mail' : 'Tenho um código do professor'}</button>}
+        {reset ? <button className="button" type="button" disabled={busy} onClick={() => {
+          setReset(false); setUseCode(false); setRecoveryCode(''); setMessage('')
+        }}>Voltar para entrar</button>
           : <button className="button" type="button" disabled={busy} onClick={() => {
           setSignup(!signup); setRegistration('checking'); setSignupCode(''); setMessage('')
         }}>{signup ? 'Já tenho conta' : 'Criar conta'}</button>}
@@ -295,6 +311,7 @@ export function Teacher({ workspace }: { workspace: Workspace }) {
     <div><h1>Área do professor</h1><p className="muted">Gerencie campanhas e acompanhe a qualidade das entregas.</p></div>
     <SignupCode online={workspace.online} />
     <CampaignManager workspace={workspace} campaigns={owned} selected={id ?? ''} onSelect={setSelected} />
+    {campaign && !campaign.archived_at && <StudentRecovery key={campaign.id} campaignId={campaign.id} online={online} />}
     <section className="panel stack">
       <div className="section-heading"><h2>Entregas da turma</h2>{campaign && <button type="button" className="button" disabled={!online || busy} onClick={() => setAttempt(n => n + 1)}><RefreshCw size={17} /> Atualizar</button>}</div>
       {campaign ? <h3>{campaign.name}</h3> : <p className="muted">Selecione uma campanha para consultar as entregas.</p>}

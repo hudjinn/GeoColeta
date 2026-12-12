@@ -15,7 +15,7 @@ function session(id: string, email: string, fullName?: string) {
     expires_in: 3600, expires_at: expires, refresh_token: 'geocoleta-refresh-local', token_type: 'bearer' }
 }
 
-test('recupera a senha no mesmo navegador e confirma a alteração', async ({ page, context }) => {
+for (const mode of ['link', 'código']) test('recupera a senha por ' + mode + ' e confirma a alteração', async ({ page, context }) => {
   const email = 'aluno@example.test'
   const updated: string[] = []
   let callback = ''
@@ -41,6 +41,10 @@ test('recupera a senha no mesmo navegador e confirma a alteração', async ({ pa
       expect(request.postDataJSON()).toMatchObject({ auth_code: 'codigo-de-teste', code_verifier: expect.any(String) })
       return reply(session(student, email, 'Aluno Sobrenome'))
     }
+    if (url.pathname.endsWith('/verify')) {
+      expect(request.postDataJSON()).toMatchObject({ email, token: '831520', type: 'recovery' })
+      return reply(session(student, email, 'Aluno Sobrenome'))
+    }
     if (url.pathname.endsWith('/user') && request.method() === 'PUT') {
       updated.push(request.postDataJSON().password)
       return reply(session(student, email, 'Aluno Sobrenome').user)
@@ -51,9 +55,15 @@ test('recupera a senha no mesmo navegador e confirma a alteração', async ({ pa
   await page.getByRole('link', { name: 'Entrar', exact: true }).click()
   await page.getByRole('button', { name: 'Esqueci a senha' }).click()
   await page.getByLabel('E-mail').fill(email)
-  await page.getByRole('button', { name: 'Enviar link de recuperação' }).click()
-  await expect(page.getByText(/Se o endereço estiver cadastrado/)).toBeVisible()
-  await page.goto(callback)
+  if (mode === 'link') {
+    await page.getByRole('button', { name: 'Enviar link de recuperação' }).click()
+    await expect(page.getByText(/Se o endereço estiver cadastrado/)).toBeVisible()
+    await page.goto(callback)
+  } else {
+    await page.getByRole('button', { name: 'Tenho um código do professor' }).click()
+    await page.getByLabel('Código de recuperação').fill('831520')
+    await page.getByRole('button', { name: 'Validar código' }).click()
+  }
   await expect(page.getByRole('heading', { name: 'Definir nova senha' })).toBeVisible()
   expect(new URL(page.url()).searchParams.has('code')).toBe(false)
   await page.reload()
@@ -226,6 +236,14 @@ test('professor cria, edita, arquiva, reativa e exclui campanhas', async ({ page
     if (path.endsWith('/tb_perfil_usuario')) return reply([{ role: 'professor' }])
     if (path.endsWith('/tb_campanha')) return reply([...campaigns.values()])
     if (path.endsWith('/gc_signup_code')) return reply({ code: 'a1b2c3d4e5f6a7b8c9d0e1f2', expires_at: new Date(Date.now() + 3600000).toISOString() })
+    if (path.endsWith('/gc_campaign_recovery_students')) {
+      expect(request.postDataJSON()).toEqual({ p_campaign_id: ownId })
+      return reply([{ student_id: another, full_name: 'Aluna Sobrenome' }])
+    }
+    if (path.endsWith('/recuperar-aluno')) {
+      expect(request.postDataJSON()).toEqual({ campaignId: ownId, studentId: another })
+      return reply({ code: '831520' })
+    }
     if (path.endsWith('/gc_campaign_create')) {
       const { p_name, p_tolerance, p_training } = request.postDataJSON()
       campaigns.set(ownId, { id: ownId, owner_id: student, name: p_name, tolerance: p_tolerance, training: p_training, real_authorized: false, archived_at: null })
@@ -266,6 +284,10 @@ test('professor cria, edita, arquiva, reativa e exclui campanhas', async ({ page
   await page.getByRole('button', { name: 'Criar campanha' }).click()
   await expect(page.getByRole('button', { name: /Visita ao bairro/ })).toBeVisible()
   await expect(page.getByLabel('Código para os alunos')).toHaveValue(ownId)
+  await page.getByRole('button', { name: 'Carregar alunos da campanha' }).click()
+  await page.getByRole('combobox', { name: 'Aluno', exact: true }).selectOption(another)
+  await page.getByRole('button', { name: 'Gerar código de recuperação' }).click()
+  await expect(page.getByLabel('Código de recuperação')).toHaveValue('831520')
   await page.getByRole('button', { name: 'Editar campanha' }).click()
   await page.getByLabel('Nome', { exact: true }).fill('Visita à praça')
   await page.getByLabel('Tolerância').selectOption('15')

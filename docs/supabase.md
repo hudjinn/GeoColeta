@@ -22,12 +22,23 @@ Como alternativa em um projeto novo, execute uma vez o conteúdo de cada arquivo
 | [202612050006_nome_dos_coletores.sql](../supabase/migrations/202612050006_nome_dos_coletores.sql) | Consulta autorizada dos nomes atuais de quem entregou coletas na campanha. |
 | [202612050007_tolerancias_de_campo.sql](../supabase/migrations/202612050007_tolerancias_de_campo.sql) | Tolerâncias de 50 m e 100 m em campanhas e coletas. |
 | [202612050008_categoria_lixeira.sql](../supabase/migrations/202612050008_categoria_lixeira.sql) | Opção Lixeira na coleta de infraestrutura de praças. |
+| [202612120009_recuperacao_pelo_professor.sql](../supabase/migrations/202612120009_recuperacao_pelo_professor.sql) | Lista autorizada de alunos para recuperação de acesso. |
 
 ## Auth e Storage
 
 Em **Authentication**, habilite o provedor **Email** e permita novos cadastros. Em **URL Configuration**, use o endereço final do site, incluindo o subdiretório. Adicione também a URL de desenvolvimento quando necessário. [URLs de redirecionamento](https://supabase.com/docs/guides/auth/redirect-urls)
 
 Para **Esqueci a senha**, mantenha a URL base do GeoColeta em **Site URL** ou **Redirect URLs** e preserve o link `{{ .ConfirmationURL }}` no modelo **Reset Password**. Configure SMTP personalizado para enviar links aos alunos. O SMTP padrão só entrega aos membros da equipe do projeto. [Configuração de SMTP](https://supabase.com/docs/guides/auth/auth-smtp)
+
+### Recuperação pelo professor
+
+Depois de aplicar a migração 009, publique a Edge Function a partir de um checkout vinculado ao projeto Supabase:
+
+```bash
+supabase functions deploy recuperar-aluno --no-verify-jwt
+```
+
+A função valida a sessão do professor no Supabase Auth e confere no banco se o aluno pertence à campanha ativa do professor. As chaves de servidor ficam no ambiente da Edge Function. O Supabase Auth valida, expira e consome o código de uso único. Esse fluxo dispensa o envio de e-mail. [Autenticação de Edge Functions](https://supabase.com/docs/guides/functions/auth-headers)
 
 ### Cadastro por código do professor
 
