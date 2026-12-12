@@ -24,6 +24,7 @@ Como alternativa em um projeto novo, execute uma vez o conteúdo de cada arquivo
 | [202612050008_categoria_lixeira.sql](../supabase/migrations/202612050008_categoria_lixeira.sql) | Opção Lixeira na coleta de infraestrutura de praças. |
 | [202612120009_recuperacao_pelo_professor.sql](../supabase/migrations/202612120009_recuperacao_pelo_professor.sql) | Lista autorizada de alunos para recuperação de acesso. |
 | [202612120010_campanhas_e_alunos.sql](../supabase/migrations/202612120010_campanhas_e_alunos.sql) | Campanhas de treinamento disponíveis para seleção e lista de alunos do projeto. |
+| [202612120011_recuperacao_alunos_projeto.sql](../supabase/migrations/202612120011_recuperacao_alunos_projeto.sql) | Recuperação de acesso na lista geral para professores designados. |
 
 ## Auth e Storage
 
@@ -39,7 +40,16 @@ Depois de aplicar a migração 009, publique a Edge Function a partir de um chec
 supabase functions deploy recuperar-aluno --no-verify-jwt
 ```
 
-A função valida a sessão do professor no Supabase Auth e confere no banco se o aluno pertence à campanha ativa do professor. As chaves de servidor ficam no ambiente da Edge Function. O Supabase Auth valida, expira e consome o código de uso único. Esse fluxo dispensa o envio de e-mail. [Autenticação de Edge Functions](https://supabase.com/docs/guides/functions/auth-headers)
+A função valida a sessão do professor no Supabase Auth e consulta a autorização no banco antes de gerar o código. As chaves de servidor ficam no ambiente da Edge Function. O Supabase Auth valida, expira e consome o código de uso único. Esse fluxo dispensa o envio de e-mail. [Autenticação de Edge Functions](https://supabase.com/docs/guides/functions/auth-headers)
+
+Para recuperar contas de alunos sem campanha pela lista geral, aplique a migração 011, publique novamente a função `recuperar-aluno` e conceda a permissão específica à conta responsável. Confirme o UUID da conta de professor em **Authentication → Users** e execute no SQL Editor:
+
+```sql
+insert into geocoleta_private.project_recovery_admins (user_id)
+select id from public.tb_perfil_usuario
+where id = 'UUID_DA_CONTA_DO_PROFESSOR'::uuid and role = 'professor'
+on conflict do nothing;
+```
 
 ### Cadastro por código do professor
 
@@ -66,7 +76,7 @@ where id = 'UUID_DA_CONTA'::uuid;
 
 O professor cria a campanha em **Área do professor**. As campanhas de treinamento ativas aparecem para os alunos no formulário de coleta e ao enviar coletas já salvas. A primeira entrega registra a participação do aluno. A tolerância da campanha é vinculada à entrega e validada pelo servidor. Cada aluno consulta suas próprias coletas. A consulta às entregas da turma fica com o professor responsável.
 
-Em **Área do professor → Alunos cadastrados no projeto**, consulte os alunos cadastrados no Supabase pelo nome e identificador. A lista inclui alunos sem campanha. A recuperação de acesso continua disponível para alunos confirmados que participam de uma campanha ativa do professor.
+Em **Área do professor → Alunos cadastrados no projeto**, consulte os alunos cadastrados no Supabase pelo nome e identificador. A lista inclui alunos sem campanha. Professores designados podem usar **Resetar senha** nessa lista para gerar o código de recuperação. A recuperação pela campanha fica disponível ao professor responsável.
 
 O GeoColeta vincula a entrega ao UUID da conta e usa o nome completo informado no cadastro ou em **Configurações**. O e-mail é tratado pelo Supabase Auth e fica fora da identificação das entregas. A sexta migration permite ao professor ver o nome atual do aluno também nas entregas anteriores.
 

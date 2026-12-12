@@ -253,11 +253,16 @@ test('professor cria, edita, arquiva, reativa e exclui campanhas', async ({ page
     if (path.endsWith('/tb_campanha')) return reply([...campaigns.values()])
     if (path.endsWith('/gc_signup_code')) return reply({ code: 'a1b2c3d4e5f6a7b8c9d0e1f2', expires_at: new Date(Date.now() + 3600000).toISOString() })
     if (path.endsWith('/gc_project_students')) return reply([{ student_id: teacher, full_name: 'Aluna sem campanha' }])
+    if (path.endsWith('/gc_project_recovery_allowed')) return reply(true)
     if (path.endsWith('/gc_campaign_recovery_students')) {
       expect(request.postDataJSON()).toEqual({ p_campaign_id: ownId })
       return reply([{ student_id: another, full_name: 'Aluna Sobrenome' }])
     }
     if (path.endsWith('/recuperar-aluno')) {
+      if (!request.postDataJSON().campaignId) {
+        expect(request.postDataJSON()).toEqual({ studentId: teacher })
+        return reply({ code: '619307' })
+      }
       expect(request.postDataJSON()).toEqual({ campaignId: ownId, studentId: another })
       return reply({ code: '831520' })
     }
@@ -290,6 +295,11 @@ test('professor cria, edita, arquiva, reativa e exclui campanhas', async ({ page
   await page.getByRole('link', { name: 'Área do professor' }).click()
   await page.getByRole('button', { name: 'Consultar alunos cadastrados' }).click()
   await expect(page.getByText(/Aluna sem campanha/)).toBeVisible()
+  const projectReset = page.getByRole('button', { name: 'Resetar senha de Aluna sem campanha' })
+  await projectReset.click()
+  await page.getByRole('button', { name: 'Gerar código de recuperação' }).click()
+  await expect(page.getByLabel('Código de recuperação')).toHaveValue('619307')
+  await projectReset.click()
 
   await page.getByRole('button', { name: 'Gerar código de cadastro' }).click()
   await expect(page.getByLabel('Código de cadastro')).toHaveValue('a1b2c3-d4e5f6-a7b8c9-d0e1f2')

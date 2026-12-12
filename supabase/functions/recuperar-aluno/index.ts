@@ -18,8 +18,12 @@ Deno.serve(async request => {
 
   try {
     const body = await request.json().catch(() => null)
-    if (typeof body?.campaignId !== 'string' || typeof body?.studentId !== 'string' ||
-        !uuid.test(body.campaignId) || !uuid.test(body.studentId)) return reply(400, { error: 'Selecione campanha e aluno.' })
+    const campaignId = body?.campaignId
+    const studentId = body?.studentId
+    if (typeof studentId !== 'string' || !uuid.test(studentId) ||
+        (campaignId !== undefined && (typeof campaignId !== 'string' || !uuid.test(campaignId)))) {
+      return reply(400, { error: 'Selecione um aluno válido.' })
+    }
 
     const url = Deno.env.get('SUPABASE_URL')
     const publicKey = Deno.env.get('SUPABASE_ANON_KEY')
@@ -30,14 +34,20 @@ Deno.serve(async request => {
     const identity = await caller.auth.getUser(authorization.slice(7))
     if (identity.error || !identity.data.user) return reply(401, { error: 'Entre com sua conta.' })
 
-    const { data, error } = await caller.rpc('gc_campaign_recovery_students', {
-      p_campaign_id: body.campaignId, p_student_id: body.studentId,
-    })
-    if (error) return reply(503, { error: 'Não foi possível verificar a campanha.' })
-    if (data?.[0]?.student_id !== body.studentId) return reply(403, { error: 'Aluno fora da campanha autorizada.' })
+    if (campaignId) {
+      const { data, error } = await caller.rpc('gc_campaign_recovery_students', {
+        p_campaign_id: campaignId, p_student_id: studentId,
+      })
+      if (error) return reply(503, { error: 'Não foi possível verificar a campanha.' })
+      if (data?.[0]?.student_id !== studentId) return reply(403, { error: 'Aluno fora da campanha autorizada.' })
+    } else {
+      const { data, error } = await caller.rpc('gc_project_recovery_allowed', { p_student_id: studentId })
+      if (error) return reply(503, { error: 'Não foi possível verificar a permissão no projeto.' })
+      if (data !== true) return reply(403, { error: 'Recuperação indisponível para este aluno.' })
+    }
 
     const admin = createClient(url, adminKey, { auth: authOptions })
-    const account = await admin.auth.admin.getUserById(body.studentId)
+    const account = await admin.auth.admin.getUserById(studentId)
     const email = account.data.user?.email
     if (account.error || !email) return reply(404, { error: 'Conta indisponível.' })
 

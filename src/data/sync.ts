@@ -89,6 +89,7 @@ export const deleteCampaign = (id: string) => rpc<void>('gc_campaign_delete', { 
 export const getSignupCode = () => rpc<{ code: string; expires_at: string }>('gc_signup_code', {})
 export const loadProjectStudents = (after: string | null) =>
   rpc<{ student_id: string; full_name: string | null }[]>('gc_project_students', { p_after: after })
+export const canRecoverProjectStudents = () => rpc<boolean>('gc_project_recovery_allowed', {})
 export const photoBlob = async (path: string) => {
   const { data, error } = await client().storage.from(bucket).download(path)
   if (error) throw error

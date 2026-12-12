@@ -66,6 +66,25 @@ beforeAll(async () => {
 afterAll(async () => { await pg.close() })
 
 describe('migrations com PostgreSQL/PostGIS', () => {
+  it('restringe a recuperação de aluno sem campanha a um professor autorizado do projeto', async () => {
+    const id = uuid()
+    await pg.query('insert into auth.users(id,email,email_confirmed_at) values ($1,$2,now())', [id, 'sem-turma@example.test'])
+    const allowed = 'select public.gc_project_recovery_allowed($1) as allowed'
+    try {
+      expect(await as(teacher, allowed, [id])).toEqual([{ allowed: false }])
+      await expect(as(teacher, 'insert into geocoleta_private.project_recovery_admins values ($1)', [teacher])).rejects.toMatchObject({ code: '42501' })
+      await pg.query('insert into geocoleta_private.project_recovery_admins values ($1),($2)', [teacher, student])
+      expect(await as(teacher, allowed, [null])).toEqual([{ allowed: true }])
+      expect(await as(teacher, allowed, [id])).toEqual([{ allowed: true }])
+      expect(await as(teacher, allowed, [outsider])).toEqual([{ allowed: false }])
+      expect(await as(outsider, allowed, [id])).toEqual([{ allowed: false }])
+      expect(await as(student, allowed, [id])).toEqual([{ allowed: false }])
+    } finally {
+      await pg.query('delete from geocoleta_private.project_recovery_admins where user_id in ($1,$2)', [teacher, student])
+      await pg.query('delete from auth.users where id=$1', [id])
+    }
+  })
+
   it('mostra campanhas ativas sem convite e vincula o aluno ao enviar a primeira coleta', async () => {
     const [{ id: first, second }] = await as(teacher, "select public.gc_campaign_create('Praça',10,true) as id, public.gc_campaign_create('Lote',10,true) as second") as { id: string; second: string }[]
     const available = await as(student, 'select id from public.tb_campanha where id in ($1,$2,$3)', [first, second, realCampaign])
