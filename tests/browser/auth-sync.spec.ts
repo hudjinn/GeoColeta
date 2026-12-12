@@ -2,6 +2,9 @@ import { expect, test } from '@playwright/test'
 
 const student = '2d0ae43d-14fd-46ef-a451-fc1473a1401d'
 const another = '5752be7a-923c-4ce9-a8cf-a1bd989af01b'
+const teacher = '8e141bfa-b4c9-4010-bbf4-ab8f5095b15a'
+const classCampaign = { id: '11111111-11aa-4111-8111-111111111111', name: 'Campanha da turma', owner_id: teacher,
+  tolerance: 15, training: true, real_authorized: false, archived_at: null }
 const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAwAAAAICAIAAABChommAAAAFUlEQVR4nGM80JPAQAgwEVQx7BUBAPZfAbz8rkFcAAAAAElFTkSuQmCC', 'base64')
 
 function session(id: string, email: string, fullName?: string) {
@@ -12,11 +15,11 @@ function session(id: string, email: string, fullName?: string) {
     expires_in: 3600, expires_at: expires, refresh_token: 'geocoleta-refresh-local', token_type: 'bearer' }
 }
 
-test('retoma envio de uma coleta autenticada, preserva foto e isola duas contas', async ({ page, context }) => {
+test('retoma o envio com foto, recupera coleta individual para a turma e isola contas', async ({ page, context }) => {
   let staged = 0
   let uploads = 0
   let finished = false
-  const versions = new Map<string, { owner: string; mutation: string; payload: object }>()
+  const versions = new Map<string, { owner: string; mutation: string; payload: { campaignId: string | null }; revision: number }>()
   await context.route('https://geocoleta-qa.example/**', async route => {
     const request = route.request()
     const path = new URL(request.url()).pathname
@@ -28,20 +31,26 @@ test('retoma envio de uma coleta autenticada, preserva foto e isola duas contas'
     if (request.method() === 'OPTIONS') return reply(null, 204)
     if (path === '/auth/v1/token') {
       const { email } = request.postDataJSON()
-      return reply(session(email.startsWith('aluno') ? student : another, email))
+      return reply(session(email.startsWith('aluno') ? student : email.startsWith('professor') ? teacher : another, email))
     }
     if (path === '/auth/v1/logout') return reply(null, 204)
     if (path === '/auth/v1/user' && request.method() === 'PUT') {
       return reply(session(student, 'aluno@example.test', request.postDataJSON().data.full_name).user)
     }
-    if (path.endsWith('/tb_perfil_usuario')) return reply([{ role: 'aluno' }])
+    const query = new URL(request.url()).searchParams
+    if (path.endsWith('/tb_perfil_usuario')) return reply([{ role: query.get('id') === 'eq.' + teacher ? 'professor' : 'aluno' }])
+    if (path.endsWith('/tb_campanha')) return reply([classCampaign])
+    if (path.endsWith('/gc_campaign_collectors')) return reply({ code: '57014', message: 'Consulta de nomes indisponível' }, 500)
     if (path.endsWith('/gc_stage')) {
-      const { p_id, p_actor, p_mutation, p_payload } = request.postDataJSON()
+      const { p_id, p_actor, p_mutation, p_payload, p_revision } = request.postDataJSON()
       staged++
       const existing = versions.get(p_id)
-      if (existing && existing.mutation !== p_mutation) return reply({ code: 'GC409', message: 'Mutação inesperada' }, 409)
-      versions.set(p_id, { owner: p_actor, mutation: p_mutation, payload: p_payload })
-      return reply({ revision: 1, completed: finished, obsolete: [] })
+      if (existing && existing.mutation === p_mutation) return reply({ revision: existing.revision, completed: finished, obsolete: [] })
+      if (existing && (!finished || existing.revision !== p_revision)) return reply({ code: 'GC409', message: 'Mutação inesperada' }, 409)
+      const revision = p_revision + 1
+      finished = false
+      versions.set(p_id, { owner: p_actor, mutation: p_mutation, payload: p_payload, revision })
+      return reply({ revision, completed: false, obsolete: [] })
     }
     if (path.endsWith('/gc_finish')) {
       finished = uploads > 1
@@ -52,9 +61,10 @@ test('retoma envio de uma coleta autenticada, preserva foto e isola duas contas'
       return uploads === 1 ? reply({ message: 'Falha de envio do objeto', statusCode: '503' }, 503) : reply({ Key: path })
     }
     if (path.endsWith('/tb_coleta')) {
-      const owner = new URL(request.url()).searchParams.get('owner_id')?.slice(3)
-      return reply(finished ? [...versions].filter(([, v]) => v.owner === owner).map(([id, v]) => ({
-        id, owner_id: v.owner, payload: v.payload, revision: 1, completed: true, deleted: false,
+      const owner = query.get('owner_id')?.slice(3)
+      const campaignId = query.get('campaign_id')?.slice(3)
+      return reply(finished ? [...versions].filter(([, v]) => owner ? v.owner === owner : v.payload.campaignId === campaignId).map(([id, v]) => ({
+        id, owner_id: v.owner, payload: v.payload, revision: v.revision, completed: true, deleted: false,
       })) : [])
     }
     return reply([])
@@ -79,6 +89,8 @@ test('retoma envio de uma coleta autenticada, preserva foto e isola duas contas'
   await context.setGeolocation({ latitude: -3.74, longitude: -38.52, accuracy: 9 })
   await page.getByRole('link', { name: 'Início', exact: true }).click()
   await page.getByRole('button', { name: /Diagnóstico territorial/ }).click()
+  await expect(page.getByLabel('Campanha')).toHaveValue('')
+  await page.getByLabel('Campanha').selectOption('individual')
   await expect.poll(() => page.evaluate(() => !!navigator.serviceWorker.controller)).toBe(true)
   await context.setOffline(true)
   await page.getByLabel('Consentimento').selectOption('Sim')
@@ -109,12 +121,29 @@ test('retoma envio de uma coleta autenticada, preserva foto e isola duas contas'
   expect(stored.owner).toBe(student)
   expect(stored.payload).toMatchObject({ values: { interviewId: id, collector: 'Aluno Sobrenome' }, reading: { method: 'gps', latitude: -3.74, longitude: -38.52 } })
   expect(JSON.stringify(stored.payload)).not.toContain('aluno@example.test')
+  expect(stored.payload.campaignId).toBeNull()
+
+  await page.getByRole('link', { name: 'Minhas coletas', exact: true }).click()
+  await page.getByRole('button', { name: /Coleta individual.*Sincronizado/ }).click()
+  await page.getByLabel('Campanha para envio').selectOption(classCampaign.id)
+  await page.getByRole('button', { name: 'Enviar à campanha' }).click()
+  await expect(page.getByText('Coleta enviada à campanha.')).toBeVisible()
+  expect(versions.size).toBe(1)
+  expect(versions.get(id)).toMatchObject({ revision: 2, payload: { campaignId: classCampaign.id, tolerance: 15, photos: [{ path: expect.any(String) }] } })
 
   await page.getByRole('navigation').getByRole('link', { name: 'Configurações' }).click()
   await page.getByRole('button', { name: 'Sair da conta' }).click()
   await signIn('segunda@example.test')
   await page.getByRole('link', { name: 'Minhas coletas', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Nenhuma coleta para exibir' })).toBeVisible()
+  await page.getByRole('navigation').getByRole('link', { name: 'Configurações' }).click()
+  await page.getByRole('button', { name: 'Sair da conta' }).click()
+  await signIn('professor@example.test')
+  await page.getByRole('link', { name: 'Área do professor' }).click()
+  const delivery = page.getByRole('button', { name: /Aluno Sobrenome.*Recebido/ })
+  await expect(delivery).toBeVisible()
+  await delivery.click()
+  await expect(page.getByText('Responsável pela coleta')).toBeVisible()
 })
 
 

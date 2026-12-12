@@ -66,6 +66,20 @@ beforeAll(async () => {
 afterAll(async () => { await pg.close() })
 
 describe('migrations com PostgreSQL/PostGIS', () => {
+  it('exibe ao professor uma coleta individual depois que o aluno a envia à campanha', async () => {
+    const record = { ...lot(), campaignId: null }
+    await stage(student, record)
+    await finish(student, record)
+    const received = 'select campaign_id, completed, revision from public.tb_coleta where id=$1'
+    expect(await as(teacher, received, [record.id])).toEqual([])
+    const submission = { ...record, campaignId: campaign, revision: 1, mutation: uuid() }
+    await stage(student, submission)
+    await finish(student, submission)
+    expect(await as(teacher, received, [record.id])).toEqual([{ campaign_id: campaign, completed: true, revision: 2 }])
+    expect(await as(other, received, [record.id])).toEqual([])
+    expect(await as(outsider, received, [record.id])).toEqual([])
+  })
+
   it('aceita as tolerâncias de 50 e 100 metros nas campanhas e na sincronização', async () => {
     const [{ id }] = await as(teacher, "select public.gc_campaign_create('Coleta externa',50,true) as id") as { id: string }[]
     await as(student, 'select public.gc_campaign_join($1)', [id])

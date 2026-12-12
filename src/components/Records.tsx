@@ -1,12 +1,12 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { FileDown, LocateFixed, Pencil, Trash2 } from 'lucide-react'
-import { discardCollection, editCollection } from '../data/db'
+import { discardCollection, editCollection, sendIndividualToCampaign } from '../data/db'
 import { reloadConflict } from '../data/sync'
 import { downloadExport, recordName, type ExportFormat } from '../domain/export'
 import { conservation, infraFields, interview, lotFields, quality, validateCollection, yes } from '../domain/forms'
 import { collectorName } from '../domain/people'
-import { modules, statuses, type Collection, type Kind, type Status } from '../domain/types'
+import { demoOwner, modules, statuses, type Collection, type Kind, type Status } from '../domain/types'
 import { CoordinateDetails } from './Capture'
 import { FieldMap, type MapItem } from './FieldMap'
 import { LotResult, Quality } from './LotResult'
@@ -42,7 +42,14 @@ export function Details({ record, workspace, own = false }: { record: Collection
   const navigate = useNavigate()
   const [error, setError] = useState('')
   const [confirm, setConfirm] = useState<'delete' | 'conflict'>()
+  const [destination, setDestination] = useState('')
+  const [sending, setSending] = useState(false)
+  const [queued, setQueued] = useState(false)
   const category = workspace.categories.find(c => c.id === record.values.category)
+  const campaign = workspace.campaigns.find(c => c.id === record.campaignId)
+  const destinations = own && record.owner !== demoOwner && !record.campaignId &&
+    (record.status === 'synced' || record.status === 'pending' && !record.syncStartedAt)
+    ? workspace.campaigns.filter(c => c.training && !c.archived_at) : []
   const author = collectorName(record, record.owner === workspace.owner ? workspace.fullName : undefined)
   const attributes = record.kind === 'lote' ? lotFields : record.kind === 'infra' ? infraFields : interview.flatMap(s => s.fields)
   const rows = attributes.filter(f => (!f.when || record.values[f.when] === yes) && record.values[f.key] !== undefined)
@@ -52,6 +59,9 @@ export function Details({ record, workspace, own = false }: { record: Collection
   }
   return <article className="panel stack record-details">
     <div className="section-heading"><div><h2>{recordName(record)}</h2><p className="muted">{modules[record.kind].title} · {new Date(record.updatedAt).toLocaleString('pt-BR')}</p></div><span className={'chip status-' + record.status}>{statuses[record.status]}</span></div>
+    {record.owner !== demoOwner && <p className="muted">{campaign?.name ?? (record.campaignId ? 'Coleta de campanha' : 'Coleta individual')}</p>}
+    {queued && record.status === 'synced' && <p className="notice good" role="status">Coleta enviada à campanha.</p>}
+    {queued && record.status !== 'synced' && <p className="notice neutral" role="status">Envio à campanha na fila. Acompanhe em <Link to="/sincronizacao">Sincronização</Link>.</p>}
     {record.kind === 'diagnostico' && <p className="notice neutral">{record.fictitious ? 'Entrevista didática com dados fictícios' : 'Entrevista real autorizada'}</p>}
     {record.square && <p><strong>{record.square.name}</strong> · {record.square.district}, {record.square.municipality} · {category?.label}</p>}
     <dl className="attributes">
@@ -63,6 +73,21 @@ export function Details({ record, workspace, own = false }: { record: Collection
     {record.photos.length > 0 && <Photos photos={record.photos} />}
     {record.error && <p className="notice bad" role="alert">{record.error}</p>}
     {error && <p className="notice bad" role="alert">{error}</p>}
+    {destinations.length > 0 && <form className="stack" onSubmit={async e => {
+      e.preventDefault()
+      const target = destinations.find(c => c.id === destination)
+      if (!target || sending) return
+      setSending(true); setError('')
+      try { await sendIndividualToCampaign(record, target); setQueued(true) }
+      catch (e) { setError((e as Error).message) }
+      finally { setSending(false) }
+    }}>
+      <label>Campanha para envio<select value={destination} onChange={e => setDestination(e.target.value)} required>
+        <option value="">Selecione a campanha da turma</option>
+        {destinations.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
+      </select></label>
+      <button type="submit" className="button primary" disabled={!destination || sending}>Enviar à campanha</button>
+    </form>}
     {own && <div className="actions">
       {record.status === 'draft' && <Link className="button" to={'/editar/' + record.id}><Pencil size={16} /> Editar rascunho</Link>}
       {record.status === 'synced' && <button className="button" onClick={() => void update(async () => {
@@ -104,7 +129,8 @@ export function Records({ records, workspace }: Props) {
     </div>
     <ExportControls records={visible} workspace={workspace} />
     {visible.length ? <div className="record-list">{visible.map(r => <button key={r.id} className="record-row" aria-pressed={r.id === selected} onClick={() => select(r.id)}>
-      <span><strong>{recordName(r)}</strong><small>{modules[r.kind].title}</small></span><span className={'chip status-' + r.status}>{statuses[r.status]}</span></button>)}</div> :
+      <span><strong>{recordName(r)}</strong><small>{modules[r.kind].title}{r.owner !== demoOwner &&
+        ' · ' + (workspace.campaigns.find(c => c.id === r.campaignId)?.name ?? (r.campaignId ? 'Coleta de campanha' : 'Coleta individual'))}</small></span><span className={'chip status-' + r.status}>{statuses[r.status]}</span></button>)}</div> :
       <div className="panel empty"><h2>Nenhuma coleta para exibir</h2><p className="muted">Inicie uma atividade ou ajuste os filtros.</p></div>}
     {item && <Details key={item.id} record={item} workspace={workspace} own />}
   </div>

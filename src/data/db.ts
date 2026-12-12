@@ -57,9 +57,23 @@ export async function completeCollection(owner: string, id: string, valid: (curr
     await db.editBackups.delete(key)
     if (nextTolerance !== undefined && current.kind === 'infra' && current.square) {
       const next = initialCollection(owner, 'infra', nextTolerance)
-      await db.collections.add({ ...next, square: current.square, campaignId: current.campaignId })
+      await db.collections.add({ ...next, square: current.square, campaignId: current.campaignId, campaignChosen: current.campaignChosen })
       return next.id
     }
+  })
+}
+export async function sendIndividualToCampaign(record: Collection, campaign: Campaign) {
+  await db.transaction('rw', db.collections, async () => {
+    const key: [string, string] = [record.owner, record.id]
+    const current = await db.collections.get(key)
+    if (!current || current.deleted || current.campaignId || current.mutation !== record.mutation ||
+        !(current.status === 'synced' || current.status === 'pending' && !current.syncStartedAt)) {
+      throw new Error('Aguarde a sincronização da coleta individual antes de enviá-la à campanha.')
+    }
+    if (!campaign.training || campaign.archived_at) throw new Error('Escolha uma campanha de treinamento ativa.')
+    await db.collections.put({ ...current, campaignId: campaign.id, campaignChosen: true, tolerance: campaign.tolerance,
+      status: 'pending', mutation: crypto.randomUUID(), updatedAt: new Date().toISOString(),
+      error: undefined, retryAt: undefined, syncStartedAt: undefined })
   })
 }
 export async function discardDraft(record: Collection) {

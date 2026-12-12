@@ -6,8 +6,10 @@
 4. Toque em **Capturar posição** e autorize o uso da localização. O aplicativo salva a leitura do aparelho e mostra a latitude, a longitude e a estimativa de incerteza.
 5. Nos lotes, siga o contorno em ordem e toque em **Marcar canto** em cada parada. Depois de marcar pelo menos três cantos, toque em **Fechar o lote** e confira o mapa. No inventário, use **Cadastrar praça** para adicionar o local. Em **Coletar elementos**, selecione a praça, registre o elemento e capture a posição. Use **Salvar e coletar próximo** para continuar na mesma praça ou **Salvar e encerrar** ao terminar. No diagnóstico didático, simule a entrevista, use nomes inventados e capture a posição no local da atividade. O aplicativo gera os identificadores de cada coleta automaticamente.
 6. Use **Câmera traseira** ou **Galeria** para acrescentar fotos. Confira a prévia, escreva uma legenda e aguarde o salvamento. Evite pessoas identificáveis nas imagens de diagnóstico.
-7. Termine com **Concluir coleta**. Acompanhe o estado em **Sincronização**. Com o aplicativo aberto e a internet de volta, o envio pode começar automaticamente. Use **Sincronizar agora** para tentar de novo quando houver erro.
+7. Termine com **Concluir coleta** ou **Salvar e encerrar**. Acompanhe o estado em **Sincronização** até aparecer como **Sincronizado** em **Minhas coletas**. Use **Sincronizar agora** para tentar de novo quando houver erro.
 8. Em **Minhas coletas**, filtre os registros, consulte os detalhes e exporte os dados da atividade. Para diagnóstico, selecione **XLSX** para ter as sete abas. Em lotes, escolha **Polígonos** ou **Vértices** antes de exportar.
+
+Se você enviou uma atividade como **Coleta individual**, entre na campanha da turma em **Configurações → Campanhas**. Depois, em **Minhas coletas**, abra o registro sincronizado, selecione a campanha em **Campanha para envio** e toque em **Enviar à campanha**.
 
 ## Praticar sem conta
 

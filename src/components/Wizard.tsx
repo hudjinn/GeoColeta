@@ -5,7 +5,7 @@ import { CircleCheck, Undo2 } from 'lucide-react'
 import { completeCollection, db, discardDraft, patchCollection, saveSquareForDraft } from '../data/db'
 import { infraFields, interview, lotFields, squareFields, validateCollection, validateIdentification, yes } from '../domain/forms'
 import { polygon, utm, xy } from '../domain/spatial'
-import { modules, type Campaign, type Category, type Collection, type Field, type Reading, type Square, type Values } from '../domain/types'
+import { demoOwner, modules, type Campaign, type Category, type Collection, type Field, type Reading, type Square, type Values } from '../domain/types'
 import { Capture } from './Capture'
 import { FieldList } from './FieldList'
 import { FieldMap } from './FieldMap'
@@ -76,6 +76,7 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
   const next = steps[stage + 1]
   useEffect(() => { window.scrollTo(0, 0) }, [step])
   const activeCampaign = campaigns.find(c => c.id === record.campaignId)
+  const activeCampaigns = campaigns.filter(c => !c.archived_at)
   const canContinue = kind === 'infra' && record.revision === 0 && !activeCampaign?.archived_at
   const access = activeCampaign?.training === false ? allowedReal(activeCampaign) && !record.fictitious : record.fictitious
   const consented = kind !== 'diagnostico' || access && values.consent === yes
@@ -124,7 +125,7 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
   }
   function selectCampaign(campaignId: string) {
     const selected = campaigns.find(c => c.id === campaignId)
-    save(current => ({ campaignId: selected?.id ?? null, tolerance: selected?.tolerance ?? workspace.tolerance,
+    save(current => ({ campaignId: selected?.id ?? null, campaignChosen: true, tolerance: selected?.tolerance ?? workspace.tolerance,
       ...(current.kind === 'diagnostico' && !current.fictitious && !allowedReal(selected) ?
         { fictitious: true, values: interviewIdentification(current.values), reading: undefined, geometry: undefined, history: [], photos: [], step: 0 } : {}) }))
   }
@@ -146,6 +147,9 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
     try {
       const nextId = await completeCollection(owner, id, c => {
         const selected = campaigns.find(campaign => campaign.id === c.campaignId)
+        if (!c.campaignId && !c.campaignChosen && c.revision === 0 && activeCampaigns.length) {
+          throw new Error('Escolha a campanha da turma ou selecione Coleta individual.')
+        }
         if (selected?.archived_at && c.revision === 0 && Date.parse(c.createdAt) >= Date.parse(selected.archived_at)) {
           throw new Error('Esta campanha foi arquivada antes do início da coleta. Escolha outra campanha.')
         }
@@ -181,10 +185,16 @@ function Wizard({ record, workspace }: { record: Collection; workspace: Workspac
       <div className="section-heading"><h2>{steps[stage].label}</h2>{kind !== 'infra' && <span className="muted">Etapa {stage + 1} de {steps.length}</span>}</div>
       {kind !== 'infra' && <progress className="form-progress" aria-label="Progresso do formulário" value={stage + 1} max={steps.length} />}
       {kind === 'infra' && location.state?.elementSaved && <p className="notice good" role="status">Elemento salvo. Registre o próximo na mesma praça.</p>}
-      {step === 0 && campaigns.length > 0 && <label>Campanha<select value={record.campaignId ?? ''} onChange={e => selectCampaign(e.target.value)}>
-        <option value="">Coleta individual</option>{campaigns.filter(c => !c.archived_at || c.id === record.campaignId).map(c =>
+      {(activeCampaign || activeCampaigns.length > 0) && <label>Campanha<select
+        value={record.campaignId ?? (record.campaignChosen || record.revision > 0 ? 'individual' : '')}
+        onChange={e => selectCampaign(e.target.value)}>
+        <option value="" disabled>Selecione o destino da coleta</option>
+        <option value="individual">Coleta individual</option>{campaigns.filter(c => !c.archived_at || c.id === record.campaignId).map(c =>
           <option key={c.id} value={c.id}>{c.name}{c.archived_at ? ' · Arquivada' : c.training ? '' : ' · Real'}</option>)}
       </select></label>}
+      {owner !== demoOwner && !record.campaignId && !activeCampaigns.length && <p className="notice neutral">
+        Esta coleta ficará como individual. Para entregá-la ao professor, entre na campanha com o código em <Link to="/configuracoes">Configurações</Link>.
+      </p>}
       {kind === 'lote' && step === 0 && <FormFields fields={lotFields} main={['municipality', 'district', 'use']} values={values} onChange={field} />}
       {kind === 'lote' && step === 1 && <>
         {captureSection(true)}

@@ -55,8 +55,7 @@ export async function loadRemote(owner: string, campaignId?: string): Promise<Co
       const { data, error } = await client().rpc('gc_campaign_collectors', {
         p_campaign_id: campaignId, p_owner_ids: owners.slice(index, index + 200),
       })
-      if (error?.code === 'PGRST202') break
-      if (error) throw error
+      if (error) break
       for (const profile of data ?? []) names.set(profile.owner_id, fullName(profile.full_name))
     }
     return results.map(row => ({ ...toRecord(row), collectorName: names.get(row.owner_id) }))
@@ -177,7 +176,7 @@ export async function synchronize(owner: string, active: () => boolean, retry = 
       }
     } finally { runningOwner = undefined }
   }
-  if (navigator.locks) await navigator.locks.request('geocoleta-sync-' + owner, { ifAvailable: true }, lock => lock ? run() : undefined)
+  if (navigator.locks) await navigator.locks.request('geocoleta-sync-' + owner, { ifAvailable: !retry }, lock => lock ? run() : undefined)
   else await run()
 }
 

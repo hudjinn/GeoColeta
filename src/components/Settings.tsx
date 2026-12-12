@@ -5,9 +5,9 @@ import { getSignupCode, joinCampaign, loadRemote, reloadConflict } from '../data
 import { supabase } from '../data/client'
 import { discardCollection } from '../data/db'
 import { recordName } from '../domain/export'
-import { fullName } from '../domain/people'
+import { collectorName, fullName } from '../domain/people'
 import { statuses, type Collection, tolerances } from '../domain/types'
-import { CollectionMap, ExportControls, issues } from './Records'
+import { CollectionMap, Details, ExportControls, issues } from './Records'
 import { CampaignManager } from './CampaignManager'
 import type { Workspace } from './Wizard'
 
@@ -219,48 +219,56 @@ function SignupCode({ online }: { online: boolean }) {
 
 export function Teacher({ workspace }: { workspace: Workspace }) {
   const [selected, setSelected] = useState('')
-  const [result, setResult] = useState<{ id: string; records: Collection[] }>()
-  const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
-  const request = useRef(0)
+  const [attempt, setAttempt] = useState(0)
+  const [opened, setOpened] = useState('')
+  const [result, setResult] = useState<{ id: string; attempt: number; records: Collection[]; error?: string }>()
   const owned = workspace.campaigns.filter(c => c.owner_id === workspace.owner)
-  async function fetchCampaign(id: string) {
-    const version = ++request.current
-    setSelected(id); setError(''); setResult(undefined)
-    if (!id) { setBusy(false); return }
-    setBusy(true)
-    try {
-      const records = await loadRemote(workspace.owner, id)
-      if (version === request.current) setResult({ id, records })
-    } catch (e) { if (version === request.current) setError(errorText(e)) }
-    finally { if (version === request.current) setBusy(false) }
-  }
+  const campaign = selected ? owned.find(c => c.id === selected) : owned.find(c => !c.archived_at) ?? owned[0]
+  const id = campaign?.id
+  const { owner, online, role } = workspace
+  useEffect(() => {
+    if (!id || !online || role !== 'professor') return
+    let current = true
+    void loadRemote(owner, id).then(records => {
+      if (current) setResult({ id, attempt, records })
+    }).catch(e => {
+      if (current) setResult({ id, attempt, records: [], error: errorText(e) })
+    })
+    return () => { current = false }
+  }, [owner, id, online, role, attempt])
   if (workspace.role !== 'professor') return <p className="notice bad" role="alert">Esta área exige perfil de professor.</p>
-  const campaign = owned.find(c => c.id === selected)
-  const displaying = !!campaign && result?.id === selected && workspace.online
-  const records = displaying ? result.records : []
+  const response = id && online && result?.id === id && result.attempt === attempt ? result : undefined
+  const busy = !!id && online && !response
+  const records = response?.records ?? []
   const flags = records.flatMap(record => { const found = issues(record); return found.length ? [{ name: recordName(record), issues: found }] : [] })
+  const openedRecord = records.find(record => record.id === opened)
   return <div className="stack">
     <div><h1>Área do professor</h1><p className="muted">Gerencie campanhas e acompanhe a qualidade das entregas.</p></div>
     <SignupCode online={workspace.online} />
-    <CampaignManager workspace={workspace} campaigns={owned} selected={selected} onSelect={id => void fetchCampaign(id)} />
+    <CampaignManager workspace={workspace} campaigns={owned} selected={id ?? ''} onSelect={setSelected} />
     <section className="panel stack">
-      <div className="section-heading"><h2>Entregas da turma</h2>{campaign && <button type="button" className="button" disabled={!workspace.online || busy} onClick={() => void fetchCampaign(selected)}><RefreshCw size={17} /> Atualizar</button>}</div>
+      <div className="section-heading"><h2>Entregas da turma</h2>{campaign && <button type="button" className="button" disabled={!online || busy} onClick={() => setAttempt(n => n + 1)}><RefreshCw size={17} /> Atualizar</button>}</div>
       {campaign ? <h3>{campaign.name}</h3> : <p className="muted">Selecione uma campanha para consultar as entregas.</p>}
-      {campaign?.training && !campaign.archived_at && <label>Código para os alunos<input value={selected} readOnly onFocus={e => e.target.select()} /></label>}
+      {campaign?.training && !campaign.archived_at && <label>Código para os alunos<input value={campaign.id} readOnly onFocus={e => e.target.select()} /></label>}
       {!workspace.online && <p className="notice warn">Conecte-se para consultar as entregas autorizadas.</p>}
       {busy && <p role="status">Consultando campanha…</p>}
-      {error && <p className="notice bad" role="alert">{error}</p>}
-      {displaying && <div className="stack">
+      {response?.error && <p className="notice bad" role="alert">{response.error}</p>}
+      {response && !response.error && <div className="stack">
         <dl className="stats"><div><dt>Registros recebidos</dt><dd>{records.length}</dd></div>
           <div><dt>Envios incompletos</dt><dd>{records.filter(r => r.status !== 'synced').length}</dd></div>
           <div><dt>Registros com alertas</dt><dd>{flags.length}</dd></div></dl>
         {flags.length > 0 && <ul className="plain">{flags.map((f, i) => <li key={i}>{f.name} · {f.issues.join(' · ')}</li>)}</ul>}
+        {records.length ? <div className="record-list">{records.map(record => <button key={record.id} type="button"
+          className="record-row" aria-pressed={opened === record.id} onClick={() => setOpened(opened === record.id ? '' : record.id)}>
+          <span><strong>{recordName(record)}</strong><small>{collectorName(record) ?? record.owner}</small></span>
+          <span className={'chip status-' + record.status}>{record.status === 'synced' ? 'Recebido' : 'Envio incompleto'}</span>
+        </button>)}</div> : <p className="muted">Nenhuma coleta chegou a esta campanha. Se o aluno salvou como coleta individual, ele pode enviá-la à campanha em Minhas coletas.</p>}
       </div>}
     </section>
-    {displaying && <>
+    {openedRecord && <Details key={openedRecord.id} record={openedRecord} workspace={workspace} />}
+    {records.length > 0 && <>
       <ExportControls records={records.filter(r => r.status === 'synced')} workspace={workspace} />
-      <CollectionMap key={selected} records={records} workspace={workspace} teacher />
+      <CollectionMap key={id} records={records} workspace={workspace} teacher />
     </>}
   </div>
 }
