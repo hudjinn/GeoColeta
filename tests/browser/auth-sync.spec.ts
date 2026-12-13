@@ -79,6 +79,66 @@ for (const mode of ['link', 'código']) test('recupera a senha por ' + mode + ' 
   expect(updated).toEqual(['Nova-senha-2026'])
 })
 
+test('envia uma coleta feita antes do cadastro com a foto para a nova conta', async ({ page, context }) => {
+  let stage: { p_actor: string; p_payload: { campaignId: string | null; photos: { path: string }[] } } | undefined
+  let uploaded = ''
+  await context.route('https://geocoleta-qa.example/**', async route => {
+    const request = route.request()
+    const path = new URL(request.url()).pathname
+    const reply = (body: unknown, status = 200) => route.fulfill({
+      status, contentType: 'application/json', ...(status === 204 ? {} : { body: JSON.stringify(body) }),
+      headers: { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS',
+        'access-control-allow-headers': request.headers()['access-control-request-headers'] ?? '*' },
+    })
+    if (request.method() === 'OPTIONS') return reply(null, 204)
+    if (path.endsWith('/gc_signup_code_enabled')) return reply(true)
+    if (path === '/auth/v1/signup') return reply(session(student, 'aluno@example.test', 'Aluno Sobrenome'))
+    if (path.endsWith('/gc_stage')) {
+      stage = request.postDataJSON()
+      return reply({ revision: 1, completed: false, obsolete: [] })
+    }
+    if (path.startsWith('/storage/v1/object/geocoleta-fotos/')) {
+      uploaded = path.split('/geocoleta-fotos/')[1]
+      return reply({ Key: path })
+    }
+    if (path.endsWith('/gc_finish')) return reply(null, 204)
+    return reply([])
+  })
+  await context.grantPermissions(['geolocation'])
+  await context.setGeolocation({ latitude: -3.74, longitude: -38.52, accuracy: 8 })
+  await page.goto('./')
+  await page.getByRole('link', { name: 'Entrar', exact: true }).click()
+  await page.getByRole('button', { name: 'Praticar neste dispositivo' }).click()
+  await page.getByRole('button', { name: /Inventário de infraestrutura de praças/ }).click()
+  await page.getByRole('button', { name: 'Cadastrar praça' }).click()
+  await page.getByLabel('Nome da praça').fill('Praça local')
+  await page.getByLabel('Município').fill('Fortaleza')
+  await page.getByLabel('Bairro').fill('Centro')
+  await page.getByRole('button', { name: 'Salvar praça' }).click()
+  await page.getByLabel('Tipo de infraestrutura').selectOption({ label: 'Lixeira' })
+  await page.getByLabel('Estado de conservação').selectOption('Bom')
+  await page.getByRole('button', { name: 'Capturar posição', exact: true }).click()
+  await expect(page.getByText(/Posição salva/)).toBeVisible()
+  await page.getByLabel('Galeria').setInputFiles({ name: 'praca.png', mimeType: 'image/png', buffer: png })
+  await expect(page.getByRole('img', { name: 'Fotografia da coleta' })).toBeVisible()
+  await page.getByRole('button', { name: 'Salvar e encerrar' }).click()
+  expect(stage).toBeUndefined()
+  await page.getByRole('button', { name: 'Entrar para enviar coletas' }).click()
+  await page.getByRole('button', { name: 'Criar conta', exact: true }).click()
+  await page.getByLabel('Nome completo').fill('Aluno Sobrenome')
+  await page.getByLabel('E-mail').fill('aluno@example.test')
+  await page.getByLabel('Senha', { exact: true }).fill('somente-teste')
+  await page.getByLabel('Código do professor').fill('codigo-teste')
+  await page.getByRole('button', { name: 'Criar conta de aluno' }).click()
+  await page.getByRole('button', { name: 'Enviar coletas locais' }).click()
+  await expect(page.getByRole('heading', { name: 'Fila vazia' })).toBeVisible()
+  await page.getByRole('link', { name: 'Minhas coletas', exact: true }).click()
+  await expect(page.getByRole('button', { name: /Praça local.*Coleta individual.*Sincronizado/ })).toBeVisible()
+  expect(stage).toMatchObject({ p_actor: student, p_payload: { campaignId: null, photos: [{ path: uploaded }] } })
+  expect(uploaded).toContain(student)
+  await expect(page.getByRole('button', { name: 'Enviar coletas locais' })).toHaveCount(0)
+})
+
 test('retoma o envio com foto, envia coletas individuais em lote e isola contas', async ({ page, context }) => {
   let staged = 0
   let uploads = 0

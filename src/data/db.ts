@@ -2,11 +2,12 @@ import Dexie, { type Table } from 'dexie'
 import { demoOwner, initialCollection, type Campaign, type Category, type Collection, type Square } from '../domain/types'
 
 export type Reference = { owner: string; role: 'aluno' | 'professor'; campaigns: Campaign[]; categories: Category[]; squares: Square[] }
+type LocalSquare = Square & { owner: string; practiceId?: string }
 class GeoDatabase extends Dexie {
   collections!: Table<Collection, [string, string]>
   editBackups!: Table<Collection, [string, string]>
   references!: Table<Reference, string>
-  squares!: Table<Square & { owner: string }, [string, string]>
+  squares!: Table<LocalSquare, [string, string]>
   constructor() {
     super('geocoleta')
     this.version(1).stores({
@@ -19,6 +20,41 @@ class GeoDatabase extends Dexie {
 }
 export const db = new GeoDatabase()
 export const ownerCollections = (owner: string) => db.collections.where('owner').equals(owner).toArray()
+
+export const completedPracticeCollections = () => db.collections.where('[owner+status]').equals([demoOwner, 'pending'])
+  .filter(record => !record.deleted && record.revision === 0).toArray()
+
+export async function transferPracticeCollections(owner: string, ids: string[]) {
+  if (!owner || owner === demoOwner) throw new Error('Entre na sua conta para enviar as coletas.')
+  return db.transaction('rw', db.collections, db.squares, async () => {
+    const selected = new Set(ids)
+    const records = (await completedPracticeCollections()).filter(record => selected.has(record.id))
+    if (!records.length) return 0
+    const squares = new Map((await db.squares.where('owner').equals(owner).toArray())
+      .filter(square => square.practiceId).map(square => [square.practiceId, square]))
+    const newSquares: LocalSquare[] = []
+    const transferred = records.map(record => {
+      let square = record.square
+      if (square) {
+        let linked = squares.get(square.id)
+        if (!linked) {
+          linked = { ...square, id: crypto.randomUUID(), owner, practiceId: square.id }
+          squares.set(square.id, linked)
+          newSquares.push(linked)
+        }
+        const { id, name, municipality, district } = linked
+        square = { id, name, municipality, district }
+      }
+      return { ...record, owner, square, campaignId: null, campaignChosen: true, mutation: crypto.randomUUID(),
+        retryAt: undefined, syncStartedAt: undefined, error: undefined }
+    })
+    if (newSquares.length) await db.squares.bulkAdd(newSquares)
+    await db.collections.bulkAdd(transferred)
+    await db.collections.bulkDelete(records.map(record => [demoOwner, record.id]))
+    return transferred.length
+  })
+}
+
 export async function patchCollection(owner: string, id: string, change: Partial<Collection> | ((current: Collection) => Partial<Collection>)) {
   await db.transaction('rw', db.collections, async () => {
     const current = await db.collections.get([owner, id])

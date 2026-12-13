@@ -5,7 +5,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { registerSW } from 'virtual:pwa-register'
 import type { User } from '@supabase/supabase-js'
 import { authKey, supabase } from './data/client'
-import { db, ownerCollections } from './data/db'
+import { completedPracticeCollections, db, ownerCollections, transferPracticeCollections } from './data/db'
 import { loadReference, loadRemote, synchronize } from './data/sync'
 import { categories } from './domain/forms'
 import { fullName } from './domain/people'
@@ -151,6 +151,11 @@ export default function App() {
     window.location.replace(new URL(import.meta.env.BASE_URL, window.location.origin).href)
   }
   const beginDemo = () => { sessionStorage.setItem('geocoleta-demo', '1'); setLocalDemo(true); navigate('/') }
+  const connect = () => {
+    sessionStorage.removeItem('geocoleta-demo')
+    setLocalDemo(false)
+    navigate('/acesso')
+  }
   return <>
     <header className="app-header"><div className="header-inner">
       <NavLink className="brand" to="/" aria-label="GeoColeta, início"><span className="brand-icon"><MapPinned size={23} /></span><span>Geo<span>Coleta</span><small>WEBGIS DE CAMPO</small></span></NavLink>
@@ -172,7 +177,7 @@ export default function App() {
           setNotice('Senha atualizada.')
           navigate('/', { replace: true })
         }} /> : owner ? <WorkspaceApp key={owner} owner={owner} online={online} localDemo={demo} fullName={account?.fullName}
-        theme={theme} setTheme={setTheme} leave={() => void leave()} install={install ? () => { void install.prompt().then(() => install.userChoice).finally(() => setInstall(undefined)) } : undefined} /> :
+        theme={theme} setTheme={setTheme} leave={() => void leave()} connect={connect} install={install ? () => { void install.prompt().then(() => install.userChoice).finally(() => setInstall(undefined)) } : undefined} /> :
         <Routes>
           <Route path="/" element={<Home onStart={() => navigate('/acesso')} active={false} online={online} pending={0} demo={false} />} />
           <Route path="/acesso" element={<Access beginDemo={beginDemo} online={online} />} />
@@ -185,10 +190,12 @@ export default function App() {
   </>
 }
 
-function WorkspaceApp({ owner, online, localDemo, fullName, theme, setTheme, leave, install }: {
-  owner: string; online: boolean; localDemo: boolean; fullName?: string; theme: string; setTheme: (theme: string) => void; leave: () => void; install?: () => void
+function WorkspaceApp({ owner, online, localDemo, fullName, theme, setTheme, leave, connect, install }: {
+  owner: string; online: boolean; localDemo: boolean; fullName?: string; theme: string; setTheme: (theme: string) => void
+  leave: () => void; connect: () => void; install?: () => void
 }) {
   const records = useLiveQuery(() => ownerCollections(owner), [owner], [])
+  const practice = useLiveQuery(completedPracticeCollections, [], [])
   const reference = useLiveQuery(() => db.references.get(owner), [owner])
   const key = 'geocoleta-preferences-' + owner
   const [prefs, setPrefs] = useState<{ tolerance: number }>(() => {
@@ -198,7 +205,10 @@ function WorkspaceApp({ owner, online, localDemo, fullName, theme, setTheme, lea
     } catch { return { tolerance: 10 } }
   })
   const [error, setError] = useState('')
+  const [transferNotice, setTransferNotice] = useState('')
+  const [transferring, setTransferring] = useState(false)
   const navigate = useNavigate()
+  const { pathname } = useLocation()
   const active = useRef(true)
   const onlineRef = useRef(online)
   useEffect(() => { onlineRef.current = online }, [online])
@@ -239,9 +249,37 @@ function WorkspaceApp({ owner, online, localDemo, fullName, theme, setTheme, lea
       navigate('/editar/' + draft.id)
     } catch { setError('Não foi possível criar um rascunho. Verifique o espaço de armazenamento.') }
   }
+  async function sendPractice() {
+    if (transferring || !online) return
+    if (localDemo) { connect(); return }
+    setTransferring(true); setError(''); setTransferNotice('')
+    try {
+      const session = await supabase?.auth.getSession()
+      if (!active.current) return
+      if (session?.data.session?.user.id !== owner) {
+        setError('Entre novamente na sua conta para enviar as coletas locais.')
+        return
+      }
+      const moved = await transferPracticeCollections(owner, practice.map(record => record.id))
+      if (!moved || !active.current) return
+      setTransferNotice(moved === 1 ? '1 coleta local foi adicionada à fila da sua conta.' : moved + ' coletas locais foram adicionadas à fila da sua conta.')
+      navigate('/sincronizacao')
+      await sync(true)
+    } catch {
+      if (active.current) setError('Não foi possível concluir o envio. Confira suas coletas e tente novamente em Sincronização.')
+    } finally { setTransferring(false) }
+  }
   return <div className="stack">
     {error && <p className="notice warn" role="alert">{error}</p>}
     {localDemo && <div className="demo-banner"><FlaskConical size={17} /> Prática local · coletas neste dispositivo <NavLink to="/configuracoes">Configurações</NavLink></div>}
+    {practice.length > 0 && ['/', '/coletas', '/sincronizacao'].includes(pathname) && <section className="panel stack">
+      <p>{practice.length === 1 ? 'Há 1 coleta concluída neste aparelho.' : 'Há ' + practice.length + ' coletas concluídas neste aparelho.'} {localDemo
+        ? 'Entre ou crie uma conta para enviá-las.' : 'Se essas coletas são suas, envie-as para a sua conta como coletas individuais.'}</p>
+      <button className="button primary" type="button" disabled={!online || transferring} onClick={() => void sendPractice()}>
+        {localDemo ? 'Entrar para enviar coletas' : transferring ? 'Enviando…' : 'Enviar coletas locais'}
+      </button>
+    </section>}
+    {transferNotice && pathname === '/sincronizacao' && <p className="notice neutral" role="status">{transferNotice}</p>}
     {workspace.role === 'professor' && <NavLink className="teacher-link" to="/professor"><ShieldCheck size={18} /> Área do professor</NavLink>}
     <Routes>
       <Route path="/" element={<div className="stack">

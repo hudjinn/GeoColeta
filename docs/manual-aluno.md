@@ -17,6 +17,8 @@ Para enviar várias de uma vez, ajuste os filtros em **Minhas coletas**, abra **
 
 Escolha **Entrar → Praticar neste dispositivo**. As coletas ficam neste aparelho. Se a atividade pedir medições adicionais, abra **Opções e detalhes do GPS** para consultar UTM, comparar leituras ou experimentar a média de cinco posições.
 
+Para enviar coletas concluídas antes de criar a conta, abra **Minhas coletas → Entrar para enviar coletas** no mesmo aparelho e navegador. Entre ou crie sua conta e toque em **Enviar coletas locais**. O app coloca os registros e as fotos na fila da sua conta como coletas individuais. Se a atividade for de uma campanha, vincule os registros em **Enviar coletas em lote**.
+
 ## Durante o trabalho offline
 
 Continue preenchendo os formulários e gravando fotos. A grade do mapa exibe geometrias locais mesmo quando a cartografia de fundo não estiver disponível. Aguarde o estado **Sincronizado** antes de descartar dados do navegador ou trocar de aparelho. Em caso de conflito, consulte **Sincronização** e escolha carregar a versão remota ou manter também uma cópia como rascunho.

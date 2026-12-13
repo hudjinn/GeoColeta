@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { completeCollection, db, discardCollection, discardDraft, editCollection, ownerCollections, patchCollection, sendIndividualsToCampaign } from '../../src/data/db'
-import { initialCollection } from '../../src/domain/types'
+import { completeCollection, db, discardCollection, discardDraft, editCollection, ownerCollections, patchCollection, sendIndividualsToCampaign, transferPracticeCollections } from '../../src/data/db'
+import { demoOwner, initialCollection } from '../../src/domain/types'
 
 const api = vi.hoisted(() => ({
   rpc: vi.fn(), upload: vi.fn(), remove: vi.fn(),
@@ -17,10 +17,29 @@ beforeEach(async () => {
   vi.stubGlobal('navigator', { onLine: true })
   await db.collections.clear()
   await db.editBackups.clear()
+  await db.squares.clear()
   api.auth.getSession.mockResolvedValue({ data: { session: { user: { id: 'one' } } } })
 })
 
 describe('persistência local e sincronização', () => {
+  it('transfere coletas concluídas uma única vez, preserva as fotos e reutiliza a praça', async () => {
+    const square = { id: crypto.randomUUID(), name: 'Praça', municipality: 'Fortaleza', district: 'Centro' }
+    const first = { ...initialCollection(demoOwner, 'infra', 10), status: 'pending' as const, square }
+    first.photos = [{ id: 'f', caption: '', time: first.createdAt, blob: new Blob(['foto']) }]
+    const second = { ...initialCollection(demoOwner, 'infra', 10), status: 'pending' as const, square }
+    const draft = initialCollection(demoOwner, 'infra', 10)
+    await db.collections.bulkAdd([first, second, draft])
+    expect(await transferPracticeCollections('one', [first.id, draft.id])).toBe(1)
+    expect(await transferPracticeCollections('two', [first.id])).toBe(0)
+    expect(await transferPracticeCollections('one', [second.id])).toBe(1)
+    const copied = await db.collections.get(['one', first.id])
+    expect(copied).toMatchObject({ owner: 'one', status: 'pending', campaignId: null })
+    expect(await copied?.photos[0].blob?.text()).toBe('foto')
+    expect(copied?.square?.id).not.toBe(square.id)
+    expect((await db.collections.get(['one', second.id]))?.square).toEqual(copied?.square)
+    expect(await ownerCollections(demoOwner)).toEqual([draft])
+  })
+
   it('preserva todo o lote quando uma coleta selecionada já mudou', async () => {
     const first = { ...initialCollection('one', 'infra', 10), status: 'synced' as const, revision: 1 }
     const second = { ...initialCollection('one', 'infra', 10), status: 'synced' as const, revision: 1 }
